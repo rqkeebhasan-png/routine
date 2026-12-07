@@ -40,7 +40,7 @@
       padding: 38px 0 54px;
     }
 
-    .topbar, .brand, .date-label, .section-heading, .routine-row, .row-main, .row-meta, .focus-heading {
+    .topbar, .brand, .date-label, .section-heading, .focus-heading {
       display: flex;
       align-items: center;
     }
@@ -159,51 +159,144 @@
     .section-heading { justify-content: space-between; margin: 32px 2px 13px; }
     .section-heading h2 { margin: 0; font-size: 17px; letter-spacing: -.03em; }
     .section-heading span { color: var(--muted); font-size: 12px; }
-    .routine { padding: 5px 22px; }
-    .routine-row {
-      min-height: 76px;
-      gap: 15px;
-      border-bottom: 1px solid var(--line);
-      transition: opacity .2s ease;
+    .timer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .timer-card {
+      --timer-progress: 0%;
+      --timer-accent: #ef786c;
+      position: relative;
+      display: flex;
+      min-width: 0;
+      min-height: 500px;
+      flex-direction: column;
+      align-items: center;
+      overflow: hidden;
+      padding: 23px 26px 20px;
+      border: 1px solid rgba(255, 255, 255, .09);
+      border-radius: 25px;
+      background:
+        radial-gradient(ellipse at 86% 94%, color-mix(in srgb, var(--timer-accent) 20%, transparent), transparent 58%),
+        linear-gradient(155deg, #151414 0%, #211817 57%, #241918 100%);
+      box-shadow: 0 18px 48px rgba(34, 28, 25, .16);
+      color: #fffdfa;
+      isolation: isolate;
     }
-    .routine-row:last-child { border-bottom: 0; }
-    .routine-row.is-done .subject-name { color: #858980; }
-
-    .subject-icon {
+    .timer-card::before {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      background: linear-gradient(115deg, rgba(255,255,255,.025), transparent 45%);
+      content: "";
+      pointer-events: none;
+    }
+    .timer-card.is-running { border-color: color-mix(in srgb, var(--timer-accent) 34%, transparent); }
+    .timer-card.is-done .timer-dial { --timer-progress: 100%; }
+    .timer-card-header, .timer-card-footer, .timer-controls { display: flex; align-items: center; }
+    .timer-card-header { width: 100%; justify-content: space-between; }
+    .timer-subject-mark {
       display: grid;
-      width: 38px;
-      height: 38px;
+      width: 39px;
+      height: 39px;
       flex: 0 0 auto;
       place-items: center;
-      border-radius: 12px;
-      background: var(--icon-bg);
-      color: var(--icon-color);
-      font-size: 11px;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 13px;
+      background: rgba(255,255,255,.055);
+      color: var(--timer-accent);
+      font-size: 10px;
       font-weight: 750;
       letter-spacing: -.02em;
     }
-    .row-main { flex: 1; justify-content: space-between; gap: 14px; min-width: 0; }
-    .subject-name { display: block; font-size: 14px; font-weight: 650; letter-spacing: -.015em; }
-    .subject-note { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
-    .row-meta { flex: 0 0 auto; gap: 12px; }
-    .duration { min-width: 52px; text-align: right; color: var(--muted); font-size: 11px; }
-    .timer-clock { min-width: 66px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 700; }
-    .timer-button {
-      min-width: 70px;
-      min-height: 32px;
-      padding: 0 10px;
-      border: 1px solid var(--green);
-      border-radius: 9px;
-      background: var(--green);
-      color: white;
-      font-size: 11px;
-      font-weight: 650;
-      cursor: pointer;
+    .timer-card-status { color: rgba(255,255,255,.5); font-size: 9px; font-weight: 750; letter-spacing: .15em; text-transform: uppercase; }
+    .timer-dial {
+      position: relative;
+      display: grid;
+      width: min(250px, 72vw);
+      aspect-ratio: 1;
+      flex: 0 0 auto;
+      place-items: center;
+      margin: 19px 0 17px;
+      border-radius: 50%;
+      background: conic-gradient(from -90deg, var(--timer-accent) var(--timer-progress), rgba(255,255,255,.075) var(--timer-progress));
+      transition: background .3s ease;
     }
-    .timer-button.secondary { background: white; color: var(--green); }
-    .timer-button:disabled { cursor: wait; opacity: .55; }
-    .bar-track { width: 82px; height: 5px; overflow: hidden; border-radius: 9px; background: #edeee9; }
-    .bar-fill { height: 100%; border-radius: inherit; background: var(--bar-color); }
+    .timer-dial::before {
+      position: absolute;
+      inset: 8px;
+      border: 1px solid rgba(255,255,255,.035);
+      border-radius: inherit;
+      background: radial-gradient(circle at 50% 38%, #24201f 0%, #191716 69%, #171515 100%);
+      content: "";
+    }
+    .timer-dial-content { z-index: 1; display: flex; align-items: center; flex-direction: column; }
+    .timer-dial-dot {
+      width: 11px;
+      height: 11px;
+      margin-bottom: 17px;
+      border: 1px solid rgba(255,255,255,.47);
+      border-radius: 50%;
+    }
+    .timer-dial-dot::after {
+      display: block;
+      width: 3px;
+      height: 3px;
+      margin: 3px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.7);
+      content: "";
+    }
+    .timer-clock { font-size: clamp(36px, 5vw, 54px); font-variant-numeric: tabular-nums; font-weight: 680; letter-spacing: -.075em; line-height: 1; }
+    .timer-dial-label { margin-top: 14px; color: rgba(255,255,255,.36); font-size: 10px; font-weight: 800; letter-spacing: .24em; }
+    .timer-card-copy { display: flex; align-items: center; flex-direction: column; min-height: 64px; text-align: center; }
+    .subject-name { margin: 0; font-size: 19px; font-weight: 680; letter-spacing: -.035em; }
+    .subject-note { margin: 5px 0 0; color: rgba(255,255,255,.5); font-size: 11px; }
+    .timer-card-footer { width: 100%; flex-direction: column; margin-top: auto; }
+    .timer-session-meta { display: flex; align-items: center; gap: 12px; margin: 13px 0 16px; }
+    .timer-session-dots { display: flex; align-items: center; gap: 6px; }
+    .timer-session-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.18); }
+    .timer-session-dot.is-selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--timer-accent) 22%, transparent); }
+    .timer-card.is-running .timer-session-dot,
+    .timer-card.is-done .timer-session-dot { background: var(--timer-accent); }
+    .timer-card-count { color: rgba(255,255,255,.42); font-size: 11px; font-weight: 650; }
+    .timer-controls { width: min(100%, 300px); justify-content: space-between; gap: 12px; }
+    .timer-control {
+      display: grid;
+      width: 55px;
+      height: 55px;
+      flex: 0 0 auto;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 50%;
+      background: rgba(255,255,255,.025);
+      color: rgba(255,255,255,.65);
+      cursor: pointer;
+      transition: .18s ease;
+    }
+    .timer-control:hover:not(:disabled) { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.08); color: white; }
+    .timer-control svg { width: 20px; height: 20px; }
+    .timer-control:focus-visible { outline: 3px solid color-mix(in srgb, var(--timer-accent) 55%, white); outline-offset: 3px; }
+    .timer-control:disabled { cursor: default; opacity: .35; }
+    .timer-toggle {
+      display: flex;
+      width: 142px;
+      height: 60px;
+      flex: 0 1 142px;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border: 0;
+      border-radius: 999px;
+      background: #fffdfa;
+      color: #1d1b1a;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .timer-toggle:hover:not(:disabled) { background: #f0eeea; }
+    .timer-toggle:focus-visible, .timer-reset:focus-visible { outline: 3px solid color-mix(in srgb, var(--timer-accent) 55%, white); outline-offset: 3px; }
+    .timer-toggle:disabled { cursor: default; opacity: .58; }
+    .timer-toggle svg { width: 18px; height: 18px; }
+    .timer-reset { width: 55px; height: 55px; }
+    .timer-next { width: 55px; height: 55px; }
 
     .bottom-note {
       display: flex;
@@ -236,14 +329,11 @@
       .auth-controls { align-items: stretch; }
       .auth-field { flex-basis: 100%; }
       .auth-button { flex: 1; }
-      .routine { padding: 3px 14px; }
-      .routine-row { min-height: 70px; gap: 11px; }
-      .subject-icon { width: 34px; height: 34px; }
-      .row-main { flex-wrap: wrap; gap: 5px; padding: 10px 0; }
-      .row-meta { width: 100%; justify-content: space-between; gap: 7px; }
-      .bar-track { display: none; }
-      .duration { min-width: 0; text-align: left; }
-      .timer-clock { min-width: 66px; }
+      .timer-grid { grid-template-columns: 1fr; gap: 14px; }
+      .timer-card { min-height: 470px; padding: 20px 20px 18px; }
+      .timer-dial { width: min(248px, 68vw); margin: 17px 0 14px; }
+      .timer-clock { font-size: clamp(40px, 11vw, 54px); }
+      .timer-controls { width: min(100%, 310px); }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -282,7 +372,7 @@
         </div>
         <div class="progress-copy">
           <h2 id="progress-title">Your day is ready</h2>
-          <p id="progress-description">Complete a subject to start building your daily progress.</p>
+          <p id="progress-description">Start a timer to track today's study progress.</p>
         </div>
       </article>
       <article class="card focus-card">
@@ -299,7 +389,7 @@
       <div class="account-header">
         <div>
           <h2>Sync your progress</h2>
-          <p>Sign in to keep your study check-ins private and available across your devices.</p>
+          <p>Sign in to keep your study timers private and available across your devices.</p>
         </div>
       </div>
       <div class="sync-status" id="sync-status" role="status" aria-live="polite">Connecting to your database…</div>
@@ -320,57 +410,243 @@
     </section>
 
     <div class="section-heading">
-      <h2>Study plan</h2>
-      <span>Start a timer when you begin studying</span>
+      <h2>Your focus sessions</h2>
+      <span>One timer runs at a time</span>
     </div>
 
-    <section class="card routine" id="routine" aria-label="Today's study plan">
-      <div class="routine-row" data-subject="cit" style="--icon-bg:#e9eee9;--icon-color:#42654e;--bar-color:#65856a">
-        <span class="subject-icon" aria-hidden="true">CIT</span>
-        <span class="row-main">
-          <span><span class="subject-name">CIT</span><span class="subject-note">Information technology</span></span>
-          <span class="row-meta"><span class="duration">3.5 hrs</span><span class="timer-clock" aria-label="CIT time remaining">03:30:00</span><button class="timer-button" type="button" aria-label="Start CIT timer">Start</button></span>
-        </span>
-      </div>
-      <div class="routine-row" data-subject="mathematics" style="--icon-bg:#f5ece3;--icon-color:#a46736;--bar-color:#d39562">
-        <span class="subject-icon" aria-hidden="true">MATH</span>
-        <span class="row-main">
-          <span><span class="subject-name">Mathematics</span><span class="subject-note">Practice & problem solving</span></span>
-          <span class="row-meta"><span class="duration">1.5 hrs</span><span class="timer-clock" aria-label="Mathematics time remaining">01:30:00</span><button class="timer-button" type="button" aria-label="Start Mathematics timer">Start</button></span>
-        </span>
-      </div>
-      <div class="routine-row" data-subject="physics" style="--icon-bg:#e9edf4;--icon-color:#536b99;--bar-color:#7b92bd">
-        <span class="subject-icon" aria-hidden="true">PHY</span>
-        <span class="row-main">
-          <span><span class="subject-name">Physics</span><span class="subject-note">Concepts & problem solving</span></span>
-          <span class="row-meta"><span class="duration">1.5 hrs</span><span class="timer-clock" aria-label="Physics time remaining">01:30:00</span><button class="timer-button" type="button" aria-label="Start Physics timer">Start</button></span>
-        </span>
-      </div>
-      <div class="routine-row" data-subject="chemistry" style="--icon-bg:#f2eaf1;--icon-color:#8b5b82;--bar-color:#b07ca5">
-        <span class="subject-icon" aria-hidden="true">CHEM</span>
-        <span class="row-main">
-          <span><span class="subject-name">Chemistry</span><span class="subject-note">Reactions & revision</span></span>
-          <span class="row-meta"><span class="duration">1 hr</span><span class="timer-clock" aria-label="Chemistry time remaining">01:00:00</span><button class="timer-button" type="button" aria-label="Start Chemistry timer">Start</button></span>
-        </span>
-      </div>
-      <div class="routine-row" data-subject="eee" style="--icon-bg:#e8f0f0;--icon-color:#477578;--bar-color:#70a0a1">
-        <span class="subject-icon" aria-hidden="true">EEE</span>
-        <span class="row-main">
-          <span><span class="subject-name">EEE</span><span class="subject-note">Electrical & electronic engineering</span></span>
-          <span class="row-meta"><span class="duration">1.5 hrs</span><span class="timer-clock" aria-label="EEE time remaining">01:30:00</span><button class="timer-button" type="button" aria-label="Start EEE timer">Start</button></span>
-        </span>
-      </div>
-      <div class="routine-row" data-subject="cce" style="--icon-bg:#f3eee1;--icon-color:#8a713c;--bar-color:#b69a57">
-        <span class="subject-icon" aria-hidden="true">CCE</span>
-        <span class="row-main">
-          <span><span class="subject-name">CCE</span><span class="subject-note">Core concepts & exercises</span></span>
-          <span class="row-meta"><span class="duration">1 hr</span><span class="timer-clock" aria-label="CCE time remaining">01:00:00</span><button class="timer-button" type="button" aria-label="Start CCE timer">Start</button></span>
-        </span>
-      </div>
+    <section class="timer-grid" id="timer-grid" aria-label="Today's focus sessions">
+      <article class="timer-card" data-subject="cit" style="--timer-accent:#f0786d">
+        <div class="timer-card-header">
+          <span class="timer-subject-mark" aria-hidden="true">CIT</span>
+          <span class="timer-card-status">Ready to focus</span>
+        </div>
+        <div class="timer-dial" role="img" aria-label="CIT timer progress">
+          <div class="timer-dial-content">
+            <span class="timer-dial-dot" aria-hidden="true"></span>
+            <span class="timer-clock">03:30:00</span>
+            <span class="timer-dial-label">TIME LEFT</span>
+          </div>
+        </div>
+        <div class="timer-card-copy">
+          <h3 class="subject-name">CIT</h3>
+          <p class="subject-note">Information technology</p>
+        </div>
+        <div class="timer-card-footer">
+          <div class="timer-session-meta" aria-label="Session 1 of 6">
+            <span class="timer-session-dots" aria-hidden="true">
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+            </span>
+            <span class="timer-card-count">01 / 06 · GOAL 3.5 HRS</span>
+          </div>
+          <div class="timer-controls">
+            <button class="timer-control timer-reset" type="button" aria-label="Reset CIT timer" title="Reset timer">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="timer-toggle" type="button" aria-label="Start CIT timer">
+              <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="timer-control timer-next" type="button" aria-label="Start next subject after CIT" title="Next subject">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5v14l10-7L5 5Zm14 0v14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </article>
+      <article class="timer-card" data-subject="mathematics" style="--timer-accent:#e9a365">
+        <div class="timer-card-header">
+          <span class="timer-subject-mark" aria-hidden="true">MTH</span>
+          <span class="timer-card-status">Ready to focus</span>
+        </div>
+        <div class="timer-dial" role="img" aria-label="Mathematics timer progress">
+          <div class="timer-dial-content">
+            <span class="timer-dial-dot" aria-hidden="true"></span>
+            <span class="timer-clock">01:30:00</span>
+            <span class="timer-dial-label">TIME LEFT</span>
+          </div>
+        </div>
+        <div class="timer-card-copy">
+          <h3 class="subject-name">Mathematics</h3>
+          <p class="subject-note">Practice & problem solving</p>
+        </div>
+        <div class="timer-card-footer">
+          <div class="timer-session-meta" aria-label="Session 2 of 6">
+            <span class="timer-session-dots" aria-hidden="true">
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+            </span>
+            <span class="timer-card-count">02 / 06 · GOAL 1.5 HRS</span>
+          </div>
+          <div class="timer-controls">
+            <button class="timer-control timer-reset" type="button" aria-label="Reset Mathematics timer" title="Reset timer">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="timer-toggle" type="button" aria-label="Start Mathematics timer">
+              <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="timer-control timer-next" type="button" aria-label="Start next subject after Mathematics" title="Next subject">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5v14l10-7L5 5Zm14 0v14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </article>
+      <article class="timer-card" data-subject="physics" style="--timer-accent:#82a8dc">
+        <div class="timer-card-header">
+          <span class="timer-subject-mark" aria-hidden="true">PHY</span>
+          <span class="timer-card-status">Ready to focus</span>
+        </div>
+        <div class="timer-dial" role="img" aria-label="Physics timer progress">
+          <div class="timer-dial-content">
+            <span class="timer-dial-dot" aria-hidden="true"></span>
+            <span class="timer-clock">01:30:00</span>
+            <span class="timer-dial-label">TIME LEFT</span>
+          </div>
+        </div>
+        <div class="timer-card-copy">
+          <h3 class="subject-name">Physics</h3>
+          <p class="subject-note">Concepts & problem solving</p>
+        </div>
+        <div class="timer-card-footer">
+          <div class="timer-session-meta" aria-label="Session 3 of 6">
+            <span class="timer-session-dots" aria-hidden="true">
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+            </span>
+            <span class="timer-card-count">03 / 06 · GOAL 1.5 HRS</span>
+          </div>
+          <div class="timer-controls">
+            <button class="timer-control timer-reset" type="button" aria-label="Reset Physics timer" title="Reset timer">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="timer-toggle" type="button" aria-label="Start Physics timer">
+              <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="timer-control timer-next" type="button" aria-label="Start next subject after Physics" title="Next subject">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5v14l10-7L5 5Zm14 0v14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </article>
+      <article class="timer-card" data-subject="chemistry" style="--timer-accent:#d68bc0">
+        <div class="timer-card-header">
+          <span class="timer-subject-mark" aria-hidden="true">CHM</span>
+          <span class="timer-card-status">Ready to focus</span>
+        </div>
+        <div class="timer-dial" role="img" aria-label="Chemistry timer progress">
+          <div class="timer-dial-content">
+            <span class="timer-dial-dot" aria-hidden="true"></span>
+            <span class="timer-clock">01:00:00</span>
+            <span class="timer-dial-label">TIME LEFT</span>
+          </div>
+        </div>
+        <div class="timer-card-copy">
+          <h3 class="subject-name">Chemistry</h3>
+          <p class="subject-note">Reactions & revision</p>
+        </div>
+        <div class="timer-card-footer">
+          <div class="timer-session-meta" aria-label="Session 4 of 6">
+            <span class="timer-session-dots" aria-hidden="true">
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+            </span>
+            <span class="timer-card-count">04 / 06 · GOAL 1 HR</span>
+          </div>
+          <div class="timer-controls">
+            <button class="timer-control timer-reset" type="button" aria-label="Reset Chemistry timer" title="Reset timer">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="timer-toggle" type="button" aria-label="Start Chemistry timer">
+              <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="timer-control timer-next" type="button" aria-label="Start next subject after Chemistry" title="Next subject">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5v14l10-7L5 5Zm14 0v14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </article>
+      <article class="timer-card" data-subject="eee" style="--timer-accent:#73c4bb">
+        <div class="timer-card-header">
+          <span class="timer-subject-mark" aria-hidden="true">EEE</span>
+          <span class="timer-card-status">Ready to focus</span>
+        </div>
+        <div class="timer-dial" role="img" aria-label="EEE timer progress">
+          <div class="timer-dial-content">
+            <span class="timer-dial-dot" aria-hidden="true"></span>
+            <span class="timer-clock">01:30:00</span>
+            <span class="timer-dial-label">TIME LEFT</span>
+          </div>
+        </div>
+        <div class="timer-card-copy">
+          <h3 class="subject-name">EEE</h3>
+          <p class="subject-note">Electrical & electronic engineering</p>
+        </div>
+        <div class="timer-card-footer">
+          <div class="timer-session-meta" aria-label="Session 5 of 6">
+            <span class="timer-session-dots" aria-hidden="true">
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+            </span>
+            <span class="timer-card-count">05 / 06 · GOAL 1.5 HRS</span>
+          </div>
+          <div class="timer-controls">
+            <button class="timer-control timer-reset" type="button" aria-label="Reset EEE timer" title="Reset timer">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="timer-toggle" type="button" aria-label="Start EEE timer">
+              <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="timer-control timer-next" type="button" aria-label="Start next subject after EEE" title="Next subject">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5v14l10-7L5 5Zm14 0v14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </article>
+      <article class="timer-card" data-subject="cce" style="--timer-accent:#d9bd75">
+        <div class="timer-card-header">
+          <span class="timer-subject-mark" aria-hidden="true">CCE</span>
+          <span class="timer-card-status">Ready to focus</span>
+        </div>
+        <div class="timer-dial" role="img" aria-label="CCE timer progress">
+          <div class="timer-dial-content">
+            <span class="timer-dial-dot" aria-hidden="true"></span>
+            <span class="timer-clock">01:00:00</span>
+            <span class="timer-dial-label">TIME LEFT</span>
+          </div>
+        </div>
+        <div class="timer-card-copy">
+          <h3 class="subject-name">CCE</h3>
+          <p class="subject-note">Core concepts & exercises</p>
+        </div>
+        <div class="timer-card-footer">
+          <div class="timer-session-meta" aria-label="Session 6 of 6">
+            <span class="timer-session-dots" aria-hidden="true">
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+              <span class="timer-session-dot"></span><span class="timer-session-dot"></span><span class="timer-session-dot"></span>
+            </span>
+            <span class="timer-card-count">06 / 06 · GOAL 1 HR</span>
+          </div>
+          <div class="timer-controls">
+            <button class="timer-control timer-reset" type="button" aria-label="Reset CCE timer" title="Reset timer">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="timer-toggle" type="button" aria-label="Start CCE timer">
+              <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="timer-control timer-next" type="button" aria-label="Start next subject after CCE" title="Next subject">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5v14l10-7L5 5Zm14 0v14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </article>
     </section>
 
     <footer class="bottom-note">
-      <span id="storage-note">Sign in to sync your check-ins between devices.</span>
+      <span id="storage-note">Sign in to sync your timers between devices.</span>
       <button class="reset-button" id="reset-button" type="button">Reset today's timers</button>
     </footer>
   </main>
@@ -384,7 +660,7 @@
       var storageKey = "daybook-routine-" + dateKey;
       var dateFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
       var dateElement = document.getElementById("today");
-      var rows = Array.prototype.slice.call(document.querySelectorAll(".routine-row"));
+      var rows = Array.prototype.slice.call(document.querySelectorAll(".timer-card"));
       var plannedSeconds = {
         cit: 12600,
         mathematics: 5400,
@@ -470,7 +746,9 @@
 
       function setRoutineEnabled(enabled) {
         rows.forEach(function (row) {
-          row.querySelector(".timer-button").disabled = !enabled;
+          row.querySelectorAll(".timer-control, .timer-toggle").forEach(function (button) {
+            button.disabled = !enabled;
+          });
         });
         document.getElementById("reset-button").disabled = !enabled;
       }
@@ -522,6 +800,10 @@
       function pauseTimer(subject) {
         state[subject].remainingSeconds = getRemainingSeconds(subject);
         state[subject].runningSince = null;
+      }
+
+      function getSubjectLabel(card) {
+        return card.querySelector(".subject-name").textContent;
       }
 
       function formatTime(seconds) {
@@ -637,6 +919,54 @@
         }
       }
 
+      async function resetTimer(subject) {
+        if (syncInProgress) return;
+        if (state[subject].runningSince) pauseTimer(subject);
+        state[subject] = { remainingSeconds: plannedSeconds[subject], runningSince: null };
+        saveLocalState();
+        render();
+        if (!currentUser) {
+          setSyncStatus(getSubjectLabel(rows.find(function (row) { return row.getAttribute("data-subject") === subject; })) + " timer reset. This device only.");
+          return;
+        }
+
+        syncInProgress = true;
+        setRoutineEnabled(false);
+        setSyncStatus("Saving your reset timer…");
+        try {
+          await saveSubjectToCloud(subject);
+          setSyncStatus(getSubjectLabel(rows.find(function (row) { return row.getAttribute("data-subject") === subject; })) + " timer reset and synced.");
+        } catch (error) {
+          setSyncStatus("Timer reset sync failed: " + error.message + ". The reset is saved on this device.", true);
+        } finally {
+          syncInProgress = false;
+          setRoutineEnabled(true);
+          render();
+        }
+      }
+
+      function advanceTimer(subject) {
+        if (syncInProgress) return;
+        var index = getSubjects().indexOf(subject);
+        var activeSubject = getActiveSubject();
+        var nextSubject = null;
+        for (var offset = 1; offset <= rows.length; offset += 1) {
+          var candidate = getSubjects()[(index + offset) % rows.length];
+          if (candidate !== subject && candidate !== activeSubject && getRemainingSeconds(candidate) > 0) {
+            nextSubject = candidate;
+            break;
+          }
+        }
+
+        if (!nextSubject) {
+          setSyncStatus(activeSubject
+            ? getSubjectLabel(rows.find(function (row) { return row.getAttribute("data-subject") === activeSubject; })) + " is already running."
+            : "No other unfinished subject timers are available.");
+          return;
+        }
+        changeTimer(nextSubject);
+      }
+
       async function handleSession(session) {
         currentUser = session && session.user ? session.user : null;
         setSignedInUi();
@@ -671,20 +1001,39 @@
         var completeCount = 0;
         var now = Date.now();
 
-        rows.forEach(function (row) {
+        rows.forEach(function (row, index) {
           var subject = row.getAttribute("data-subject");
-          var subjectLabel = row.querySelector(".subject-name").textContent;
+          var subjectLabel = getSubjectLabel(row);
           var remaining = getRemainingSeconds(subject, now);
           var complete = remaining === 0;
           var running = Boolean(state[subject].runningSince && !complete);
-          var button = row.querySelector(".timer-button");
+          var activeSubject = getActiveSubject();
+          var button = row.querySelector(".timer-toggle");
           var remainingText = row.querySelector(".timer-clock");
+          var progress = Math.round((plannedSeconds[subject] - remaining) / plannedSeconds[subject] * 100);
+          var nextAvailable = getSubjects().some(function (candidate) {
+            return candidate !== subject && candidate !== activeSubject && getRemainingSeconds(candidate, now) > 0;
+          });
           studiedSeconds += plannedSeconds[subject] - remaining;
           if (complete) completeCount += 1;
           row.classList.toggle("is-done", complete);
+          row.classList.toggle("is-running", running);
+          row.querySelector(".timer-dial").style.setProperty("--timer-progress", progress + "%");
+          row.querySelector(".timer-dial").setAttribute("aria-label", subjectLabel + " timer " + progress + "% complete, " + formatTime(remaining) + " remaining");
           remainingText.textContent = formatTime(remaining);
-          button.textContent = complete ? "Done" : running ? "Pause" : remaining < plannedSeconds[subject] ? "Resume" : "Start";
-          button.classList.toggle("secondary", !running && !complete);
+          button.querySelector("span").textContent = complete ? "Done" : running ? "Pause" : remaining < plannedSeconds[subject] ? "Resume" : "Start";
+          button.querySelector("svg").innerHTML = running
+            ? '<path d="M8 5h3v14H8zM15 5h3v14h-3z" fill="currentColor"/>'
+            : complete
+              ? '<path d="m5 12 4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+              : '<path d="m8 5 11 7-11 7V5Z" fill="currentColor"/>';
+          row.querySelector(".timer-card-status").textContent = complete ? "Goal complete" : running ? "In focus now" : remaining < plannedSeconds[subject] ? "Paused" : "Ready to focus";
+          row.querySelector(".timer-reset").disabled = syncInProgress;
+          row.querySelector(".timer-next").disabled = syncInProgress || !nextAvailable;
+          row.querySelector(".timer-next").setAttribute("aria-label", "Start next unfinished subject after " + subjectLabel);
+          row.querySelectorAll(".timer-session-dot").forEach(function (dot, dotIndex) {
+            dot.classList.toggle("is-selected", dotIndex === index);
+          });
           button.disabled = syncInProgress || complete;
           button.setAttribute("aria-label", complete
             ? subjectLabel + " timer complete"
@@ -706,8 +1055,14 @@
 
       rows.forEach(function (row) {
         var subject = row.getAttribute("data-subject");
-        row.querySelector(".timer-button").addEventListener("click", function () {
+        row.querySelector(".timer-toggle").addEventListener("click", function () {
           changeTimer(subject);
+        });
+        row.querySelector(".timer-reset").addEventListener("click", function () {
+          resetTimer(subject);
+        });
+        row.querySelector(".timer-next").addEventListener("click", function () {
+          advanceTimer(subject);
         });
       });
 
