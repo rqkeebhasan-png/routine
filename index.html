@@ -423,10 +423,9 @@
     }
     .timer-toggle:hover:not(:disabled) { transform: translateY(-2px); background: #f0eeea; box-shadow: 0 8px 22px rgba(0,0,0,.2); }
     .timer-toggle:active:not(:disabled) { transform: translateY(0) scale(.98); }
-    .timer-toggle:focus-visible, .timer-reset:focus-visible { outline: 3px solid color-mix(in srgb, var(--timer-accent) 55%, white); outline-offset: 3px; }
+    .timer-toggle:focus-visible { outline: 3px solid color-mix(in srgb, var(--timer-accent) 55%, white); outline-offset: 3px; }
     .timer-toggle:disabled { cursor: default; opacity: .58; }
     .timer-toggle svg { width: 18px; height: 18px; }
-    .timer-reset { width: 55px; height: 55px; }
     .timer-next { width: 55px; height: 55px; }
 
     .bottom-note {
@@ -636,9 +635,6 @@
             <span class="timer-card-count">01 / 06 · GOAL 3.5 HRS</span>
           </div>
           <div class="timer-controls">
-            <button class="timer-control timer-reset" type="button" aria-label="Reset CIT timer" title="Reset timer">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
             <button class="timer-toggle" type="button" aria-label="Start CIT timer">
               <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
               <span>Start</span>
@@ -674,9 +670,6 @@
             <span class="timer-card-count">02 / 06 · GOAL 1.5 HRS</span>
           </div>
           <div class="timer-controls">
-            <button class="timer-control timer-reset" type="button" aria-label="Reset Mathematics timer" title="Reset timer">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
             <button class="timer-toggle" type="button" aria-label="Start Mathematics timer">
               <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
               <span>Start</span>
@@ -712,9 +705,6 @@
             <span class="timer-card-count">03 / 06 · GOAL 1.5 HRS</span>
           </div>
           <div class="timer-controls">
-            <button class="timer-control timer-reset" type="button" aria-label="Reset Physics timer" title="Reset timer">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
             <button class="timer-toggle" type="button" aria-label="Start Physics timer">
               <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
               <span>Start</span>
@@ -750,9 +740,6 @@
             <span class="timer-card-count">04 / 06 · GOAL 1 HR</span>
           </div>
           <div class="timer-controls">
-            <button class="timer-control timer-reset" type="button" aria-label="Reset Chemistry timer" title="Reset timer">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
             <button class="timer-toggle" type="button" aria-label="Start Chemistry timer">
               <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
               <span>Start</span>
@@ -788,9 +775,6 @@
             <span class="timer-card-count">05 / 06 · GOAL 1.5 HRS</span>
           </div>
           <div class="timer-controls">
-            <button class="timer-control timer-reset" type="button" aria-label="Reset EEE timer" title="Reset timer">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
             <button class="timer-toggle" type="button" aria-label="Start EEE timer">
               <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
               <span>Start</span>
@@ -826,9 +810,6 @@
             <span class="timer-card-count">06 / 06 · GOAL 1 HR</span>
           </div>
           <div class="timer-controls">
-            <button class="timer-control timer-reset" type="button" aria-label="Reset CCE timer" title="Reset timer">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.7M3.5 5.5V11h5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
             <button class="timer-toggle" type="button" aria-label="Start CCE timer">
               <svg class="timer-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>
               <span>Start</span>
@@ -1136,32 +1117,6 @@
         }
       }
 
-      async function resetTimer(subject) {
-        if (syncInProgress) return;
-        if (state[subject].runningSince) pauseTimer(subject);
-        state[subject] = { remainingSeconds: plannedSeconds[subject], runningSince: null };
-        saveLocalState();
-        render();
-        if (!currentUser) {
-          setSyncStatus(getSubjectLabel(rows.find(function (row) { return row.getAttribute("data-subject") === subject; })) + " timer reset. This device only.");
-          return;
-        }
-
-        syncInProgress = true;
-        setRoutineEnabled(false);
-        setSyncStatus("Saving your reset timer…");
-        try {
-          await saveSubjectToCloud(subject);
-          setSyncStatus(getSubjectLabel(rows.find(function (row) { return row.getAttribute("data-subject") === subject; })) + " timer reset and synced.");
-        } catch (error) {
-          setSyncStatus("Timer reset sync failed: " + error.message + ". The reset is saved on this device.", true);
-        } finally {
-          syncInProgress = false;
-          setRoutineEnabled(true);
-          render();
-        }
-      }
-
       function advanceTimer(subject) {
         if (syncInProgress) return;
         var index = getSubjects().indexOf(subject);
@@ -1247,7 +1202,6 @@
               ? '<path d="m5 12 4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
               : '<path d="m8 5 11 7-11 7V5Z" fill="currentColor"/>';
           row.querySelector(".timer-card-status").textContent = complete ? "Goal complete" : running ? "In focus now" : remaining < plannedSeconds[subject] ? "Paused" : "Ready to focus";
-          row.querySelector(".timer-reset").disabled = syncInProgress;
           row.querySelector(".timer-next").disabled = syncInProgress || !nextAvailable;
           row.querySelector(".timer-next").setAttribute("aria-label", "Start next unfinished subject after " + subjectLabel);
           row.querySelectorAll(".timer-session-dot").forEach(function (dot, dotIndex) {
@@ -1284,9 +1238,6 @@
         var subject = row.getAttribute("data-subject");
         row.querySelector(".timer-toggle").addEventListener("click", function () {
           changeTimer(subject);
-        });
-        row.querySelector(".timer-reset").addEventListener("click", function () {
-          resetTimer(subject);
         });
         row.querySelector(".timer-next").addEventListener("click", function () {
           advanceTimer(subject);
