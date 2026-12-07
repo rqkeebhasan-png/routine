@@ -40,12 +40,13 @@
       padding: 38px 0 54px;
     }
 
-    .topbar, .brand, .date-label, .section-heading, .focus-heading {
+    .topbar, .brand, .date-label, .topbar-actions, .section-heading, .focus-heading {
       display: flex;
       align-items: center;
     }
 
     .topbar { justify-content: space-between; margin-bottom: 52px; }
+    .topbar-actions { gap: 18px; }
     .brand { gap: 11px; font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
     .brand-mark {
       display: grid;
@@ -59,6 +60,22 @@
 
     .date-label { gap: 9px; color: var(--muted); font-size: 13px; }
     .date-label svg { width: 16px; height: 16px; }
+    .account-button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(255,254,250,.78);
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 680;
+      cursor: pointer;
+    }
+    .account-button:hover { border-color: #cbd6cc; background: white; }
+    .account-button svg { width: 17px; height: 17px; }
 
     .intro { margin-bottom: 27px; }
     .eyebrow {
@@ -119,20 +136,46 @@
     .focus-time span { color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
     .focus-card p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 
-    .account-card { margin-bottom: 27px; padding: 18px 20px; }
-    .account-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
-    .account-header h2 { margin: 0; font-size: 14px; letter-spacing: -.02em; }
-    .account-header p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-    .sync-status { margin-top: 9px; color: var(--green); font-size: 12px; }
+    .auth-dialog {
+      width: min(440px, calc(100vw - 28px));
+      max-height: min(620px, calc(100dvh - 32px));
+      margin: auto;
+      padding: 24px;
+      overflow: auto;
+      border: 1px solid rgba(226, 225, 217, .9);
+      border-radius: 20px;
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 28px 90px rgba(0,0,0,.2);
+    }
+    .auth-dialog::backdrop { background: rgba(26, 28, 25, .48); backdrop-filter: blur(4px); }
+    .auth-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+    .auth-dialog-header h2 { margin: 0; font-size: 18px; letter-spacing: -.03em; }
+    .auth-dialog-header p { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .auth-close {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 auto;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: white;
+      color: var(--muted);
+      font-size: 19px;
+      cursor: pointer;
+    }
+    .auth-close:hover { color: var(--ink); }
+    .sync-status { margin-top: 15px; color: var(--green); font-size: 12px; line-height: 1.45; }
     .sync-status.is-error { color: #a33d32; }
-    .auth-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
-    .auth-field { display: grid; flex: 1 1 170px; gap: 5px; color: var(--muted); font-size: 11px; }
+    .auth-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .auth-field { display: grid; flex: 1 1 100%; gap: 6px; color: var(--muted); font-size: 11px; }
     .auth-field input {
       width: 100%;
-      min-height: 38px;
-      padding: 8px 10px;
+      min-height: 42px;
+      padding: 10px 12px;
       border: 1px solid var(--line);
-      border-radius: 9px;
+      border-radius: 10px;
       background: white;
       color: var(--ink);
       font: inherit;
@@ -140,8 +183,9 @@
     }
     .auth-field input:focus { outline: 2px solid rgba(53, 91, 72, .24); border-color: var(--green); }
     .auth-button {
-      min-height: 38px;
-      padding: 0 13px;
+      min-height: 40px;
+      flex: 1;
+      padding: 0 14px;
       border: 1px solid var(--green);
       border-radius: 9px;
       background: var(--green);
@@ -152,14 +196,77 @@
     }
     .auth-button.secondary { background: white; color: var(--green); }
     .auth-button:disabled { cursor: wait; opacity: .6; }
-    .signed-in { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+    .signed-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
     .signed-in-email { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
-    .account-card [hidden] { display: none !important; }
+    .auth-dialog [hidden], [hidden] { display: none !important; }
 
     .section-heading { justify-content: space-between; margin: 32px 2px 13px; }
     .section-heading h2 { margin: 0; font-size: 17px; letter-spacing: -.03em; }
     .section-heading span { color: var(--muted); font-size: 12px; }
+    .subject-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .subject-tile {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 13px;
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid rgba(226, 225, 217, .85);
+      border-radius: 17px;
+      background: rgba(255,254,250,.92);
+      box-shadow: 0 7px 22px rgba(37, 43, 36, .035);
+      color: var(--ink);
+      text-align: left;
+      cursor: pointer;
+      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .subject-tile:hover { transform: translateY(-2px); border-color: #d7d9d0; box-shadow: 0 12px 28px rgba(37,43,36,.08); }
+    .subject-tile:focus-visible { outline: 3px solid rgba(53,91,72,.25); outline-offset: 3px; }
+    .subject-tile.is-running { border-color: color-mix(in srgb, var(--tile-accent) 46%, white); }
+    .subject-tile.is-done { background: #f0f3ef; }
+    .subject-tile-icon {
+      display: grid;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--tile-accent) 13%, white);
+      color: color-mix(in srgb, var(--tile-accent) 75%, #222);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+    }
+    .subject-tile-copy { min-width: 0; }
+    .subject-tile-name { display: block; overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .subject-tile-plan { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .subject-tile-state { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; }
+    .subject-tile.is-running .subject-tile-state { color: var(--green); font-weight: 700; }
+    .subject-tile.is-done .subject-tile-state { color: var(--green); font-weight: 700; }
+    .subject-tile-time { min-width: 68px; color: #4a4b45; font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
+    .subject-tile.is-running .subject-tile-time { color: var(--green); }
+    .subject-tile-arrow { display: block; margin-top: 5px; color: #a2a49b; font-size: 16px; font-weight: 400; text-align: right; }
+    .focus-view-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+    .back-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--surface);
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .back-button:hover { border-color: #cbd6cc; background: white; }
+    .focus-view-label { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    .focus-sync-status { min-height: 18px; margin: 0 auto 10px; color: var(--muted); font-size: 11px; text-align: center; }
+    .focus-sync-status.is-error { color: #a33d32; }
     .timer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .timer-grid.is-single { grid-template-columns: minmax(0, 540px); justify-content: center; }
+    .timer-card[hidden] { display: none !important; }
     .timer-card {
       --timer-progress: 0%;
       --timer-accent: #ef786c;
@@ -320,20 +427,25 @@
 
     @media (max-width: 680px) {
       .page { width: min(100% - 32px, 520px); padding-top: 23px; }
-      .topbar { margin-bottom: 38px; }
+      .topbar { margin-bottom: 35px; }
+      .topbar-actions { gap: 10px; }
+      .date-label { gap: 6px; font-size: 11px; }
+      .account-button { min-height: 36px; padding: 0 9px; }
       .summary { grid-template-columns: 1fr; gap: 12px; }
       .progress-card { gap: 19px; padding: 20px; }
       .progress-ring { width: 80px; height: 80px; }
       .progress-ring::before { width: 64px; height: 64px; }
-      .account-card { padding: 16px; }
-      .auth-controls { align-items: stretch; }
-      .auth-field { flex-basis: 100%; }
-      .auth-button { flex: 1; }
-      .timer-grid { grid-template-columns: 1fr; gap: 14px; }
+      .subject-grid { grid-template-columns: 1fr; gap: 9px; }
+      .subject-tile { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 11px; padding: 13px; }
+      .subject-tile-icon { width: 42px; height: 42px; }
+      .timer-grid, .timer-grid.is-single { grid-template-columns: 1fr; gap: 14px; }
       .timer-card { min-height: 470px; padding: 20px 20px 18px; }
       .timer-dial { width: min(248px, 68vw); margin: 17px 0 14px; }
       .timer-clock { font-size: clamp(40px, 11vw, 54px); }
       .timer-controls { width: min(100%, 310px); }
+      .auth-dialog { padding: 20px; }
+      .section-heading { margin-top: 26px; }
+      .section-heading span { max-width: 140px; text-align: right; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -353,12 +465,44 @@
         </span>
         <span>Daybook</span>
       </div>
-      <div class="date-label">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <time id="today"></time>
+      <div class="topbar-actions">
+        <div class="date-label">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <time id="today"></time>
+        </div>
+        <button class="account-button" id="account-button" type="button" aria-haspopup="dialog" aria-controls="auth-dialog">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0m8-10a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span id="account-button-label">Sign in</span>
+        </button>
       </div>
     </header>
 
+    <dialog class="auth-dialog" id="auth-dialog" aria-labelledby="auth-dialog-title">
+      <div class="auth-dialog-header">
+        <div>
+          <h2 id="auth-dialog-title">Sync your timers</h2>
+          <p>Sign in or create an account to sync your private study timers across devices.</p>
+        </div>
+        <button class="auth-close" id="close-auth-button" type="button" aria-label="Close account dialog">×</button>
+      </div>
+      <div class="sync-status" id="sync-status" role="status" aria-live="polite">Connecting to your database…</div>
+      <div id="auth-controls" class="auth-controls">
+        <label class="auth-field">Email
+          <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label class="auth-field">Password
+          <input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+        </label>
+        <button class="auth-button" id="sign-in-button" type="button">Sign in</button>
+        <button class="auth-button secondary" id="sign-up-button" type="button">Create account</button>
+      </div>
+      <div class="signed-in" id="signed-in-controls" hidden>
+        <span class="signed-in-email" id="signed-in-email"></span>
+        <button class="auth-button secondary" id="sign-out-button" type="button">Sign out</button>
+      </div>
+    </dialog>
+
+    <div id="home-view">
     <section class="intro" aria-labelledby="page-title">
       <p class="eyebrow">A little progress, every day</p>
       <h1 id="page-title">Your daily routine</h1>
@@ -385,37 +529,57 @@
       </article>
     </section>
 
-    <section class="card account-card" aria-label="Account and progress sync">
-      <div class="account-header">
-        <div>
-          <h2>Sync your progress</h2>
-          <p>Sign in to keep your study timers private and available across your devices.</p>
-        </div>
-      </div>
-      <div class="sync-status" id="sync-status" role="status" aria-live="polite">Connecting to your database…</div>
-      <div id="auth-controls" class="auth-controls">
-        <label class="auth-field">Email
-          <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com">
-        </label>
-        <label class="auth-field">Password
-          <input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 6 characters">
-        </label>
-        <button class="auth-button" id="sign-in-button" type="button">Sign in</button>
-        <button class="auth-button secondary" id="sign-up-button" type="button">Create account</button>
-      </div>
-      <div class="signed-in" id="signed-in-controls" hidden>
-        <span class="signed-in-email" id="signed-in-email"></span>
-        <button class="auth-button secondary" id="sign-out-button" type="button">Sign out</button>
-      </div>
+    <div class="section-heading">
+      <h2>Choose a subject</h2>
+      <span>Tap a subject to open its timer</span>
+    </div>
+    <section class="subject-grid" aria-label="Choose a study subject">
+      <button class="subject-tile" type="button" data-open-subject="cit" style="--tile-accent:#f0786d" aria-label="Open CIT timer">
+        <span class="subject-tile-icon" aria-hidden="true">CIT</span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">CIT</span><span class="subject-tile-plan">3.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span><span class="subject-tile-time">03:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
+      </button>
+      <button class="subject-tile" type="button" data-open-subject="mathematics" style="--tile-accent:#e9a365" aria-label="Open Mathematics timer">
+        <span class="subject-tile-icon" aria-hidden="true">MTH</span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">Mathematics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
+      </button>
+      <button class="subject-tile" type="button" data-open-subject="physics" style="--tile-accent:#82a8dc" aria-label="Open Physics timer">
+        <span class="subject-tile-icon" aria-hidden="true">PHY</span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">Physics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
+      </button>
+      <button class="subject-tile" type="button" data-open-subject="chemistry" style="--tile-accent:#d68bc0" aria-label="Open Chemistry timer">
+        <span class="subject-tile-icon" aria-hidden="true">CHM</span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">Chemistry</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-state">Ready</span></span>
+        <span><span class="subject-tile-time">01:00:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
+      </button>
+      <button class="subject-tile" type="button" data-open-subject="eee" style="--tile-accent:#73c4bb" aria-label="Open EEE timer">
+        <span class="subject-tile-icon" aria-hidden="true">EEE</span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">EEE</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
+      </button>
+      <button class="subject-tile" type="button" data-open-subject="cce" style="--tile-accent:#d9bd75" aria-label="Open CCE timer">
+        <span class="subject-tile-icon" aria-hidden="true">CCE</span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">CCE</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-state">Ready</span></span>
+        <span><span class="subject-tile-time">01:00:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
+      </button>
     </section>
 
-    <div class="section-heading">
-      <h2>Your focus sessions</h2>
-      <span>One timer runs at a time</span>
+    <footer class="bottom-note">
+      <span id="storage-note">Sign in to sync your timers between devices.</span>
+      <button class="reset-button" id="reset-button" type="button">Reset today's timers</button>
+    </footer>
     </div>
 
-    <section class="timer-grid" id="timer-grid" aria-label="Today's focus sessions">
-      <article class="timer-card" data-subject="cit" style="--timer-accent:#f0786d">
+    <section id="focus-view" aria-label="Subject timer" hidden>
+      <div class="focus-view-heading">
+        <button class="back-button" id="back-to-subjects" type="button"><span aria-hidden="true">←</span> All subjects</button>
+        <span class="focus-view-label">Focus session</span>
+      </div>
+      <div class="focus-sync-status" id="focus-sync-status" role="status" aria-live="polite"></div>
+    <section class="timer-grid is-single" id="timer-grid" aria-label="Selected subject timer">
+      <article class="timer-card" data-subject="cit" style="--timer-accent:#f0786d" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">CIT</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -453,7 +617,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="mathematics" style="--timer-accent:#e9a365">
+      <article class="timer-card" data-subject="mathematics" style="--timer-accent:#e9a365" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">MTH</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -491,7 +655,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="physics" style="--timer-accent:#82a8dc">
+      <article class="timer-card" data-subject="physics" style="--timer-accent:#82a8dc" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">PHY</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -529,7 +693,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="chemistry" style="--timer-accent:#d68bc0">
+      <article class="timer-card" data-subject="chemistry" style="--timer-accent:#d68bc0" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">CHM</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -567,7 +731,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="eee" style="--timer-accent:#73c4bb">
+      <article class="timer-card" data-subject="eee" style="--timer-accent:#73c4bb" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">EEE</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -605,7 +769,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="cce" style="--timer-accent:#d9bd75">
+      <article class="timer-card" data-subject="cce" style="--timer-accent:#d9bd75" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">CCE</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -644,11 +808,7 @@
         </div>
       </article>
     </section>
-
-    <footer class="bottom-note">
-      <span id="storage-note">Sign in to sync your timers between devices.</span>
-      <button class="reset-button" id="reset-button" type="button">Reset today's timers</button>
-    </footer>
+    </section>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script>
@@ -683,6 +843,9 @@
         var status = document.getElementById("sync-status");
         status.textContent = message;
         status.classList.toggle("is-error", Boolean(isError));
+        var focusStatus = document.getElementById("focus-sync-status");
+        focusStatus.textContent = message;
+        focusStatus.classList.toggle("is-error", Boolean(isError));
       }
 
       function readLocalState(key) {
@@ -764,6 +927,7 @@
         document.getElementById("auth-controls").hidden = signedIn;
         document.getElementById("signed-in-controls").hidden = !signedIn;
         document.getElementById("signed-in-email").textContent = signedIn ? currentUser.email : "";
+        document.getElementById("account-button-label").textContent = signedIn ? "Account" : "Sign in";
         document.getElementById("storage-note").textContent = signedIn
           ? "Your timers are synced securely to your account."
           : "Sign in to sync your timers between devices.";
@@ -804,6 +968,28 @@
 
       function getSubjectLabel(card) {
         return card.querySelector(".subject-name").textContent;
+      }
+
+      function openSubject(subject) {
+        var selectedCard = rows.find(function (row) {
+          return row.getAttribute("data-subject") === subject;
+        });
+        if (!selectedCard) return;
+
+        rows.forEach(function (row) {
+          row.hidden = row !== selectedCard;
+        });
+        document.getElementById("home-view").hidden = true;
+        document.getElementById("focus-view").hidden = false;
+        document.getElementById("focus-view").setAttribute("aria-label", getSubjectLabel(selectedCard) + " focus timer");
+      }
+
+      function showSubjects() {
+        document.getElementById("focus-view").hidden = true;
+        document.getElementById("home-view").hidden = false;
+        rows.forEach(function (row) {
+          row.hidden = true;
+        });
       }
 
       function formatTime(seconds) {
@@ -964,6 +1150,7 @@
             : "No other unfinished subject timers are available.");
           return;
         }
+        openSubject(nextSubject);
         changeTimer(nextSubject);
       }
 
@@ -1034,6 +1221,13 @@
           row.querySelectorAll(".timer-session-dot").forEach(function (dot, dotIndex) {
             dot.classList.toggle("is-selected", dotIndex === index);
           });
+          var tile = document.querySelector('[data-open-subject="' + subject + '"]');
+          var tileStatus = complete ? "Complete" : running ? "In focus now" : remaining < plannedSeconds[subject] ? "Paused" : "Ready";
+          tile.classList.toggle("is-running", running);
+          tile.classList.toggle("is-done", complete);
+          tile.querySelector(".subject-tile-time").textContent = formatTime(remaining);
+          tile.querySelector(".subject-tile-state").textContent = tileStatus;
+          tile.setAttribute("aria-label", "Open " + subjectLabel + " timer. " + tileStatus + ", " + formatTime(remaining) + " remaining.");
           button.disabled = syncInProgress || complete;
           button.setAttribute("aria-label", complete
             ? subjectLabel + " timer complete"
@@ -1064,6 +1258,20 @@
         row.querySelector(".timer-next").addEventListener("click", function () {
           advanceTimer(subject);
         });
+      });
+
+      document.querySelectorAll("[data-open-subject]").forEach(function (tile) {
+        tile.addEventListener("click", function () {
+          openSubject(tile.getAttribute("data-open-subject"));
+        });
+      });
+
+      document.getElementById("back-to-subjects").addEventListener("click", showSubjects);
+      document.getElementById("account-button").addEventListener("click", function () {
+        document.getElementById("auth-dialog").showModal();
+      });
+      document.getElementById("close-auth-button").addEventListener("click", function () {
+        document.getElementById("auth-dialog").close();
       });
 
       document.getElementById("reset-button").addEventListener("click", async function () {
@@ -1159,6 +1367,7 @@
       }
 
       render();
+      showSubjects();
       window.setInterval(function () {
         var activeSubject = getActiveSubject();
         if (!activeSubject) return;
