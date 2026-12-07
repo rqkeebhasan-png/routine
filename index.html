@@ -19,6 +19,18 @@
       --shadow: 0 16px 50px rgba(37, 43, 36, .06);
     }
 
+    @property --progress {
+      syntax: "<percentage>";
+      inherits: false;
+      initial-value: 0%;
+    }
+
+    @property --timer-progress {
+      syntax: "<percentage>";
+      inherits: true;
+      initial-value: 0%;
+    }
+
     * { box-sizing: border-box; }
 
     body {
@@ -37,7 +49,7 @@
     .page {
       width: min(1120px, calc(100% - 48px));
       margin: 0 auto;
-      padding: 38px 0 54px;
+      padding: clamp(24px, 4vw, 42px) 0 calc(54px + env(safe-area-inset-bottom, 0px));
     }
 
     .topbar, .brand, .date-label, .topbar-actions, .section-heading, .focus-heading {
@@ -45,7 +57,7 @@
       align-items: center;
     }
 
-    .topbar { justify-content: space-between; margin-bottom: 52px; }
+    .topbar { justify-content: space-between; gap: 16px; margin-bottom: clamp(32px, 4vw, 52px); }
     .topbar-actions { gap: 18px; }
     .brand { gap: 11px; font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
     .brand-mark {
@@ -73,11 +85,14 @@
       font-size: 12px;
       font-weight: 680;
       cursor: pointer;
+      transition: border-color .2s ease, background .2s ease, transform .2s ease, box-shadow .2s ease;
     }
-    .account-button:hover { border-color: #cbd6cc; background: white; }
+    .account-button:hover { transform: translateY(-1px); border-color: #cbd6cc; background: white; box-shadow: 0 6px 16px rgba(37,43,36,.07); }
+    .account-button:active { transform: translateY(0) scale(.98); }
+    .account-button:focus-visible, .auth-close:focus-visible, .back-button:focus-visible, .reset-button:focus-visible { outline: 3px solid rgba(53,91,72,.25); outline-offset: 3px; }
     .account-button svg { width: 17px; height: 17px; }
 
-    .intro { margin-bottom: 27px; }
+    .intro { margin-bottom: clamp(22px, 3vw, 30px); }
     .eyebrow {
       margin: 0 0 10px;
       color: var(--green);
@@ -92,8 +107,8 @@
     .summary {
       display: grid;
       grid-template-columns: minmax(0, 1.7fr) minmax(250px, .8fr);
-      gap: 18px;
-      margin-bottom: 22px;
+      gap: clamp(12px, 2vw, 18px);
+      margin-bottom: clamp(26px, 4vw, 38px);
     }
 
     .card {
@@ -114,6 +129,7 @@
       place-items: center;
       border-radius: 50%;
       background: conic-gradient(var(--green) var(--progress), #e9ece6 0);
+      transition: --progress .85s cubic-bezier(.2,.8,.2,1), filter .3s ease;
     }
     .progress-ring::before {
       position: absolute;
@@ -200,17 +216,18 @@
     .signed-in-email { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
     .auth-dialog [hidden], [hidden] { display: none !important; }
 
-    .section-heading { justify-content: space-between; margin: 32px 2px 13px; }
+    .section-heading { justify-content: space-between; margin: 34px 2px 15px; gap: 14px; }
     .section-heading h2 { margin: 0; font-size: 17px; letter-spacing: -.03em; }
     .section-heading span { color: var(--muted); font-size: 12px; }
-    .subject-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .subject-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .subject-tile {
       display: grid;
       grid-template-columns: 44px minmax(0, 1fr) auto;
       align-items: center;
-      gap: 13px;
+      gap: 14px;
       min-width: 0;
-      padding: 16px;
+      min-height: 116px;
+      padding: 18px;
       border: 1px solid rgba(226, 225, 217, .85);
       border-radius: 17px;
       background: rgba(255,254,250,.92);
@@ -218,9 +235,10 @@
       color: var(--ink);
       text-align: left;
       cursor: pointer;
-      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+      transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease, border-color .2s ease, background .2s ease;
     }
-    .subject-tile:hover { transform: translateY(-2px); border-color: #d7d9d0; box-shadow: 0 12px 28px rgba(37,43,36,.08); }
+    .subject-tile:hover { transform: translateY(-3px); border-color: #d7d9d0; box-shadow: 0 14px 32px rgba(37,43,36,.09); }
+    .subject-tile:active { transform: translateY(-1px) scale(.995); }
     .subject-tile:focus-visible { outline: 3px solid rgba(53,91,72,.25); outline-offset: 3px; }
     .subject-tile.is-running { border-color: color-mix(in srgb, var(--tile-accent) 46%, white); }
     .subject-tile.is-done { background: #f0f3ef; }
@@ -236,21 +254,24 @@
       font-weight: 800;
       letter-spacing: -.02em;
     }
-    .subject-tile-copy { min-width: 0; }
+    .subject-tile-copy { display: grid; min-width: 0; }
     .subject-tile-name { display: block; overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
     .subject-tile-plan { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .subject-tile-progress { display: block; height: 5px; margin-top: 10px; overflow: hidden; border-radius: 99px; background: #ecece6; }
+    .subject-tile-progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--tile-accent); transition: width .65s cubic-bezier(.2,.8,.2,1); }
     .subject-tile-state { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; }
     .subject-tile.is-running .subject-tile-state { color: var(--green); font-weight: 700; }
     .subject-tile.is-done .subject-tile-state { color: var(--green); font-weight: 700; }
     .subject-tile-time { min-width: 68px; color: #4a4b45; font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
     .subject-tile.is-running .subject-tile-time { color: var(--green); }
-    .subject-tile-arrow { display: block; margin-top: 5px; color: #a2a49b; font-size: 16px; font-weight: 400; text-align: right; }
+    .subject-tile-arrow { display: block; margin-top: 5px; color: #a2a49b; font-size: 16px; font-weight: 400; text-align: right; transition: transform .2s ease, color .2s ease; }
+    .subject-tile:hover .subject-tile-arrow { transform: translateX(3px); color: var(--green); }
     .focus-view-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
     .back-button {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      min-height: 38px;
+      min-height: 44px;
       padding: 0 12px;
       border: 1px solid var(--line);
       border-radius: 11px;
@@ -260,7 +281,8 @@
       font-weight: 650;
       cursor: pointer;
     }
-    .back-button:hover { border-color: #cbd6cc; background: white; }
+    .back-button { transition: border-color .2s ease, background .2s ease, transform .2s ease; }
+    .back-button:hover { transform: translateX(-2px); border-color: #cbd6cc; background: white; }
     .focus-view-label { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
     .focus-sync-status { min-height: 18px; margin: 0 auto 10px; color: var(--muted); font-size: 11px; text-align: center; }
     .focus-sync-status.is-error { color: #a33d32; }
@@ -324,7 +346,7 @@
       margin: 19px 0 17px;
       border-radius: 50%;
       background: conic-gradient(from -90deg, var(--timer-accent) var(--timer-progress), rgba(255,255,255,.075) var(--timer-progress));
-      transition: background .3s ease;
+      transition: --timer-progress .8s cubic-bezier(.2,.8,.2,1), background .3s ease;
     }
     .timer-dial::before {
       position: absolute;
@@ -376,9 +398,9 @@
       background: rgba(255,255,255,.025);
       color: rgba(255,255,255,.65);
       cursor: pointer;
-      transition: .18s ease;
+      transition: transform .18s ease, border-color .18s ease, background .18s ease, color .18s ease;
     }
-    .timer-control:hover:not(:disabled) { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.08); color: white; }
+    .timer-control:hover:not(:disabled) { transform: translateY(-2px); border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.08); color: white; }
     .timer-control svg { width: 20px; height: 20px; }
     .timer-control:focus-visible { outline: 3px solid color-mix(in srgb, var(--timer-accent) 55%, white); outline-offset: 3px; }
     .timer-control:disabled { cursor: default; opacity: .35; }
@@ -397,8 +419,10 @@
       cursor: pointer;
       font-size: 12px;
       font-weight: 650;
+      transition: transform .18s ease, background .18s ease, box-shadow .18s ease;
     }
-    .timer-toggle:hover:not(:disabled) { background: #f0eeea; }
+    .timer-toggle:hover:not(:disabled) { transform: translateY(-2px); background: #f0eeea; box-shadow: 0 8px 22px rgba(0,0,0,.2); }
+    .timer-toggle:active:not(:disabled) { transform: translateY(0) scale(.98); }
     .timer-toggle:focus-visible, .timer-reset:focus-visible { outline: 3px solid color-mix(in srgb, var(--timer-accent) 55%, white); outline-offset: 3px; }
     .timer-toggle:disabled { cursor: default; opacity: .58; }
     .timer-toggle svg { width: 18px; height: 18px; }
@@ -425,18 +449,23 @@
     }
     .reset-button:hover { text-decoration: underline; }
 
+    @media (max-width: 820px) {
+      .summary { grid-template-columns: 1fr; }
+      .focus-card { padding: 20px 24px; }
+    }
+
     @media (max-width: 680px) {
-      .page { width: min(100% - 32px, 520px); padding-top: 23px; }
-      .topbar { margin-bottom: 35px; }
-      .topbar-actions { gap: 10px; }
-      .date-label { gap: 6px; font-size: 11px; }
+      .page { width: min(100% - 32px, 520px); padding-top: 18px; }
+      .topbar { margin-bottom: 30px; }
+      .topbar-actions { gap: 9px; }
+      .date-label { gap: 6px; font-size: 10px; white-space: nowrap; }
       .account-button { min-height: 36px; padding: 0 9px; }
-      .summary { grid-template-columns: 1fr; gap: 12px; }
-      .progress-card { gap: 19px; padding: 20px; }
+      .summary { gap: 11px; margin-bottom: 28px; }
+      .progress-card { gap: 17px; padding: 18px; }
       .progress-ring { width: 80px; height: 80px; }
       .progress-ring::before { width: 64px; height: 64px; }
-      .subject-grid { grid-template-columns: 1fr; gap: 9px; }
-      .subject-tile { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 11px; padding: 13px; }
+      .subject-grid { grid-template-columns: 1fr; gap: 10px; }
+      .subject-tile { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; min-height: 108px; padding: 14px; }
       .subject-tile-icon { width: 42px; height: 42px; }
       .timer-grid, .timer-grid.is-single { grid-template-columns: 1fr; gap: 14px; }
       .timer-card { min-height: 470px; padding: 20px 20px 18px; }
@@ -446,10 +475,25 @@
       .auth-dialog { padding: 20px; }
       .section-heading { margin-top: 26px; }
       .section-heading span { max-width: 140px; text-align: right; }
+      .focus-view-heading { position: sticky; top: 0; z-index: 5; margin: -6px 0 12px; padding: 8px 0; background: rgba(245,244,239,.94); backdrop-filter: blur(12px); }
+      .bottom-note { flex-wrap: wrap; align-items: flex-start; }
+    }
+
+    @media (max-width: 380px) {
+      .page { width: calc(100% - 24px); }
+      .brand { gap: 6px; font-size: 13px; }
+      .brand-mark { width: 30px; height: 30px; }
+      .topbar-actions { gap: 7px; }
+      .date-label svg { display: none; }
+      .account-button { gap: 5px; padding: 0 7px; }
+      .subject-tile { grid-template-columns: 38px minmax(0, 1fr) auto; gap: 9px; padding: 12px; }
+      .subject-tile-icon { width: 38px; height: 38px; }
+      .subject-tile-time { min-width: 64px; font-size: 11px; }
+      .focus-view-label { font-size: 9px; letter-spacing: .1em; }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
     }
   </style>
 </head>
@@ -536,32 +580,32 @@
     <section class="subject-grid" aria-label="Choose a study subject">
       <button class="subject-tile" type="button" data-open-subject="cit" style="--tile-accent:#f0786d" aria-label="Open CIT timer">
         <span class="subject-tile-icon" aria-hidden="true">CIT</span>
-        <span class="subject-tile-copy"><span class="subject-tile-name">CIT</span><span class="subject-tile-plan">3.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">CIT</span><span class="subject-tile-plan">3.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">03:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
       <button class="subject-tile" type="button" data-open-subject="mathematics" style="--tile-accent:#e9a365" aria-label="Open Mathematics timer">
         <span class="subject-tile-icon" aria-hidden="true">MTH</span>
-        <span class="subject-tile-copy"><span class="subject-tile-name">Mathematics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">Mathematics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
       <button class="subject-tile" type="button" data-open-subject="physics" style="--tile-accent:#82a8dc" aria-label="Open Physics timer">
         <span class="subject-tile-icon" aria-hidden="true">PHY</span>
-        <span class="subject-tile-copy"><span class="subject-tile-name">Physics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">Physics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
       <button class="subject-tile" type="button" data-open-subject="chemistry" style="--tile-accent:#d68bc0" aria-label="Open Chemistry timer">
         <span class="subject-tile-icon" aria-hidden="true">CHM</span>
-        <span class="subject-tile-copy"><span class="subject-tile-name">Chemistry</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-state">Ready</span></span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">Chemistry</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:00:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
       <button class="subject-tile" type="button" data-open-subject="eee" style="--tile-accent:#73c4bb" aria-label="Open EEE timer">
         <span class="subject-tile-icon" aria-hidden="true">EEE</span>
-        <span class="subject-tile-copy"><span class="subject-tile-name">EEE</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-state">Ready</span></span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">EEE</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
       <button class="subject-tile" type="button" data-open-subject="cce" style="--tile-accent:#d9bd75" aria-label="Open CCE timer">
         <span class="subject-tile-icon" aria-hidden="true">CCE</span>
-        <span class="subject-tile-copy"><span class="subject-tile-name">CCE</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-state">Ready</span></span>
+        <span class="subject-tile-copy"><span class="subject-tile-name">CCE</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:00:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
     </section>
@@ -1198,6 +1242,7 @@
           var button = row.querySelector(".timer-toggle");
           var remainingText = row.querySelector(".timer-clock");
           var progress = Math.round((plannedSeconds[subject] - remaining) / plannedSeconds[subject] * 100);
+          var subjectProgress = Math.min(100, Math.max(0, progress));
           var nextAvailable = getSubjects().some(function (candidate) {
             return candidate !== subject && candidate !== activeSubject && getRemainingSeconds(candidate, now) > 0;
           });
@@ -1226,8 +1271,9 @@
           tile.classList.toggle("is-running", running);
           tile.classList.toggle("is-done", complete);
           tile.querySelector(".subject-tile-time").textContent = formatTime(remaining);
-          tile.querySelector(".subject-tile-state").textContent = tileStatus;
-          tile.setAttribute("aria-label", "Open " + subjectLabel + " timer. " + tileStatus + ", " + formatTime(remaining) + " remaining.");
+          tile.querySelector(".subject-tile-progress-fill").style.width = subjectProgress + "%";
+          tile.querySelector(".subject-tile-state").textContent = tileStatus + " · " + subjectProgress + "%";
+          tile.setAttribute("aria-label", "Open " + subjectLabel + " timer. " + tileStatus + ", " + subjectProgress + "% complete, " + formatTime(remaining) + " remaining.");
           button.disabled = syncInProgress || complete;
           button.setAttribute("aria-label", complete
             ? subjectLabel + " timer complete"
