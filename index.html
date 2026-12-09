@@ -91,6 +91,22 @@
     .account-button:active { transform: translateY(0) scale(.98); }
     .account-button:focus-visible, .auth-close:focus-visible, .back-button:focus-visible { outline: 3px solid rgba(164,192,170,.3); outline-offset: 3px; }
     .account-button svg { width: 17px; height: 17px; }
+    .custom-timer-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(26,32,28,.82);
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 680;
+      text-decoration: none;
+      transition: border-color .2s ease, background .2s ease, transform .2s ease;
+    }
+    .custom-timer-link:hover { transform: translateY(-1px); border-color: #58675c; background: #222a25; }
+    .custom-timer-link:focus-visible { outline: 3px solid rgba(164,192,170,.3); outline-offset: 3px; }
 
     .intro { margin-bottom: clamp(22px, 3vw, 30px); }
     .eyebrow {
@@ -455,6 +471,7 @@
       .topbar-actions { gap: 9px; }
       .date-label { gap: 6px; font-size: 10px; white-space: nowrap; }
       .account-button { min-height: 36px; padding: 0 9px; }
+      .custom-timer-link { min-height: 36px; padding: 0 9px; font-size: 11px; }
       .summary { gap: 11px; margin-bottom: 28px; }
       .progress-card { gap: 17px; padding: 18px; }
       .progress-ring { width: 80px; height: 80px; }
@@ -481,6 +498,9 @@
       .topbar-actions { gap: 7px; }
       .date-label svg { display: none; }
       .account-button { gap: 5px; padding: 0 7px; }
+      .custom-timer-link { padding: 0 7px; font-size: 10px; }
+      .topbar { flex-wrap: wrap; }
+      .topbar-actions { width: 100%; justify-content: space-between; }
       .subject-tile { grid-template-columns: 38px minmax(0, 1fr) auto; gap: 9px; padding: 12px; }
       .subject-tile-icon { width: 38px; height: 38px; }
       .subject-tile-time { min-width: 64px; font-size: 11px; }
@@ -509,6 +529,7 @@
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <time id="today"></time>
         </div>
+        <a class="custom-timer-link" href="custom-timer.html">Custom timer</a>
         <button class="account-button" id="account-button" type="button" aria-haspopup="dialog" aria-controls="auth-dialog">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0m8-10a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span id="account-button-label">Sign in</span>

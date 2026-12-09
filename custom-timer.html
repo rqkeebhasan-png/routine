@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111512">
+  <title>Custom Timer — Daybook</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --paper: #111512;
+      --surface: #1a201c;
+      --ink: #edf1ed;
+      --muted: #9ba79e;
+      --line: #303a33;
+      --green: #a4c0aa;
+      --green-soft: #26372c;
+      --orange: #dba477;
+      --shadow: 0 20px 60px rgba(0, 0, 0, .28);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 86% 4%, rgba(164, 192, 170, .1), transparent 30rem),
+        var(--paper);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input { font: inherit; }
+    .page { width: min(860px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 calc(48px + env(safe-area-inset-bottom, 0px)); }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: clamp(54px, 10vh, 100px); }
+    .brand { display: inline-flex; align-items: center; gap: 11px; color: var(--ink); font-size: 14px; font-weight: 720; text-decoration: none; }
+    .brand-mark { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 12px; background: var(--green); color: #172019; }
+    .brand-mark svg { width: 19px; height: 19px; }
+    .back-link { color: var(--muted); font-size: 12px; text-decoration: none; }
+    .back-link:hover { color: var(--green); }
+    .back-link:focus-visible, .brand:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid rgba(164,192,170,.35); outline-offset: 3px; }
+
+    .intro { margin-bottom: 24px; }
+    .eyebrow { margin: 0 0 10px; color: var(--green); font-size: 10px; font-weight: 760; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(34px, 6vw, 48px); letter-spacing: -.055em; line-height: 1.08; }
+    .subtitle { margin: 11px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+    .timer-panel { max-width: 650px; padding: clamp(22px, 5vw, 38px); border: 1px solid var(--line); border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); }
+    .timer-panel.is-ringing { border-color: #9e6449; box-shadow: 0 0 0 1px rgba(219,164,119,.12), var(--shadow); }
+    .timer-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .timer-panel-heading h2 { margin: 0; font-size: 16px; letter-spacing: -.025em; }
+    .alarm-tag { padding: 6px 9px; border-radius: 99px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 720; white-space: nowrap; }
+    .is-ringing .alarm-tag { background: #422b21; color: #f0b18a; }
+
+    .timer-display {
+      display: grid;
+      min-height: 220px;
+      place-items: center;
+      margin: 22px 0 28px;
+      border: 1px solid rgba(164,192,170,.1);
+      border-radius: 19px;
+      background: radial-gradient(ellipse at center, rgba(164,192,170,.075), transparent 68%), #141915;
+      color: #f0f4f0;
+      font-size: clamp(48px, 13vw, 82px);
+      font-variant-numeric: tabular-nums;
+      font-weight: 620;
+      letter-spacing: -.075em;
+      line-height: 1;
+    }
+    .timer-display[aria-label*="Alarm"] { color: #f0b18a; animation: alarm-pulse 1s ease-in-out infinite alternate; }
+    @keyframes alarm-pulse { to { text-shadow: 0 0 26px rgba(219,164,119,.42); } }
+    .duration-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .duration-field { display: grid; gap: 8px; color: var(--muted); font-size: 11px; font-weight: 650; }
+    .duration-field input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #111512; color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+    .duration-field input:focus-visible { border-color: var(--green); }
+    .duration-field input:disabled { opacity: .58; }
+    .timer-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+    .timer-button { min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 11px; background: #222a25; color: var(--ink); font-size: 12px; font-weight: 680; cursor: pointer; transition: transform .18s ease, background .18s ease, border-color .18s ease; }
+    .timer-button:hover:not(:disabled) { transform: translateY(-1px); border-color: #58675c; background: #29332c; }
+    .timer-button.primary { border-color: var(--green); background: var(--green); color: #172019; }
+    .timer-button.primary:hover:not(:disabled) { background: #b7cfbd; }
+    .timer-button.alarm { border-color: #b77755; background: #a96543; color: #fff6f0; }
+    .timer-button:disabled { cursor: not-allowed; opacity: .42; }
+    .timer-button[hidden] { display: none; }
+    .timer-status { min-height: 22px; margin: 17px 0 0; color: var(--green); font-size: 12px; line-height: 1.5; }
+    .timer-status.is-error { color: #e3a37f; }
+    .timer-help { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    [hidden] { display: none !important; }
+
+    @media (max-width: 560px) {
+      .page { width: min(100% - 32px, 460px); padding-top: 18px; }
+      .topbar { margin-bottom: 48px; }
+      .timer-panel { padding: 20px; border-radius: 20px; }
+      .timer-display { min-height: 180px; margin: 18px 0 24px; }
+      .timer-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .timer-button { padding: 0 12px; }
+      .timer-button.primary, .timer-button.alarm { grid-column: 1 / -1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m9 14 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>Daybook</span>
+      </a>
+      <a class="back-link" href="index.html">← Back to dashboard</a>
+    </header>
+
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">Your own pace</p>
+      <h1 id="page-title">Custom timer</h1>
+      <p class="subtitle">Choose a duration for any task. Your alarm will keep ringing when time is up until you stop it.</p>
+    </section>
+
+    <section class="timer-panel" id="timer-panel" aria-labelledby="timer-heading">
+      <div class="timer-panel-heading">
+        <div>
+          <p class="eyebrow">Focus session</p>
+          <h2 id="timer-heading">Set your duration</h2>
+        </div>
+        <span class="alarm-tag">ALARM ON FINISH</span>
+      </div>
+
+      <div class="timer-display" id="timer-display" role="timer" aria-live="off" aria-label="00 hours, 00 minutes, 00 seconds remaining">00:00:00</div>
+
+      <form class="duration-form" id="duration-form">
+        <label class="duration-field" for="duration-hours">Hours
+          <input id="duration-hours" type="number" min="0" max="99" step="1" value="0" inputmode="numeric">
+        </label>
+        <label class="duration-field" for="duration-minutes">Minutes
+          <input id="duration-minutes" type="number" min="0" max="59" step="1" value="0" inputmode="numeric">
+        </label>
+        <label class="duration-field" for="duration-seconds">Seconds
+          <input id="duration-seconds" type="number" min="0" max="59" step="1" value="0" inputmode="numeric">
+        </label>
+      </form>
+
+      <div class="timer-controls">
+        <button class="timer-button primary" id="start-button" type="button" disabled>Start timer</button>
+        <button class="timer-button" id="pause-button" type="button" hidden>Pause</button>
+        <button class="timer-button" id="resume-button" type="button" hidden>Resume</button>
+        <button class="timer-button" id="reset-button" type="button">Reset</button>
+        <button class="timer-button alarm" id="stop-alarm-button" type="button" hidden>Stop alarm</button>
+        <button class="timer-button" id="enable-sound-button" type="button" hidden>Enable alarm sound</button>
+      </div>
+      <p class="timer-status" id="timer-status" role="status" aria-live="polite">Set a duration to begin your custom timer.</p>
+      <p class="timer-help">Keep this page open for the alarm to sound. Timer progress is saved on this device.</p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var storageKey = "daybook-custom-timer";
+      var durationForm = document.getElementById("duration-form");
+      var hoursInput = document.getElementById("duration-hours");
+      var minutesInput = document.getElementById("duration-minutes");
+      var secondsInput = document.getElementById("duration-seconds");
+      var timerDisplay = document.getElementById("timer-display");
+      var timerStatus = document.getElementById("timer-status");
+      var timerPanel = document.getElementById("timer-panel");
+      var startButton = document.getElementById("start-button");
+      var pauseButton = document.getElementById("pause-button");
+      var resumeButton = document.getElementById("resume-button");
+      var resetButton = document.getElementById("reset-button");
+      var stopAlarmButton = document.getElementById("stop-alarm-button");
+      var enableSoundButton = document.getElementById("enable-sound-button");
+      var audioContext = null;
+      var alarmInterval = null;
+      var alarmStarting = false;
+      var soundError = "";
+      var storageError = "";
+
+      function createDefaultState() {
+        return { durationSeconds: 0, remainingSeconds: 0, endAt: null, status: "idle" };
+      }
+
+      function normalizeSeconds(value) {
+        var number = Number(value);
+        return Number.isFinite(number) ? Math.max(0, Math.min(359999, Math.floor(number))) : 0;
+      }
+
+      function readState() {
+        try {
+          var saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+          if (!saved || typeof saved !== "object" || Array.isArray(saved)) return createDefaultState();
+
+          var restored = {
+            durationSeconds: normalizeSeconds(saved.durationSeconds),
+            remainingSeconds: normalizeSeconds(saved.remainingSeconds),
+            endAt: saved.endAt !== null && saved.endAt !== "" && Number.isFinite(Number(saved.endAt)) ? Number(saved.endAt) : null,
+            status: ["idle", "running", "paused", "ringing", "complete"].indexOf(saved.status) >= 0 ? saved.status : "idle"
+          };
+          if (restored.status === "running") {
+            if (restored.endAt === null) {
+              restored.status = "paused";
+            } else {
+              restored.remainingSeconds = normalizeSeconds(Math.ceil((restored.endAt - Date.now()) / 1000));
+              if (restored.remainingSeconds === 0) {
+                restored.status = "ringing";
+                restored.endAt = null;
+              }
+            }
+          }
+          return restored;
+        } catch (error) {
+          storageError = "Could not read the saved timer: " + error.message;
+          return createDefaultState();
+        }
+      }
+
+      var state = readState();
+
+      function setStatus(message, isError) {
+        timerStatus.textContent = message;
+        timerStatus.classList.toggle("is-error", Boolean(isError));
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(state));
+          storageError = "";
+          return true;
+        } catch (error) {
+          storageError = "Could not save this timer: " + error.message;
+          render();
+          return false;
+        }
+      }
+
+      function formatTime(totalSeconds) {
+        var seconds = normalizeSeconds(totalSeconds);
+        var hours = Math.floor(seconds / 3600);
+        var minutes = Math.floor((seconds % 3600) / 60);
+        var remainder = seconds % 60;
+        return String(hours).padStart(2, "0") + ":" + String(minutes).padStart(2, "0") + ":" + String(remainder).padStart(2, "0");
+      }
+
+      function getFormDuration() {
+        var fields = [hoursInput, minutesInput, secondsInput];
+        if (!fields.every(function (field) { return field.value !== "" && field.validity.valid; })) return null;
+        return Number(hoursInput.value) * 3600 + Number(minutesInput.value) * 60 + Number(secondsInput.value);
+      }
+
+      function getRemainingSeconds() {
+        if (state.status !== "running" || state.endAt === null) return state.remainingSeconds;
+        return Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000));
+      }
+
+      function setInputsFromDuration(durationSeconds) {
+        hoursInput.value = String(Math.floor(durationSeconds / 3600));
+        minutesInput.value = String(Math.floor((durationSeconds % 3600) / 60));
+        secondsInput.value = String(durationSeconds % 60);
+      }
+
+      function render() {
+        var remaining = getRemainingSeconds();
+        var inputLocked = state.status === "running" || state.status === "paused" || state.status === "ringing";
+        var duration = getFormDuration();
+        var displayedSeconds = state.status === "idle" && duration !== null ? duration : remaining;
+
+        timerDisplay.textContent = formatTime(displayedSeconds);
+        timerDisplay.setAttribute("aria-label", state.status === "ringing"
+          ? "Alarm ringing. Timer complete."
+          : String(Math.floor(displayedSeconds / 3600)) + " hours, " + String(Math.floor((displayedSeconds % 3600) / 60)) + " minutes, " + String(displayedSeconds % 60) + " seconds remaining");
+        timerPanel.classList.toggle("is-ringing", state.status === "ringing");
+        hoursInput.disabled = inputLocked;
+        minutesInput.disabled = inputLocked;
+        secondsInput.disabled = inputLocked;
+        startButton.hidden = state.status === "running" || state.status === "paused" || state.status === "ringing";
+        startButton.textContent = state.status === "complete" ? "Start again" : "Start timer";
+        startButton.disabled = inputLocked || state.status === "running" || duration === null || duration === 0;
+        pauseButton.hidden = state.status !== "running";
+        resumeButton.hidden = state.status !== "paused";
+        resetButton.disabled = state.status === "idle" && state.durationSeconds === 0;
+        stopAlarmButton.hidden = state.status !== "ringing";
+        enableSoundButton.hidden = state.status !== "ringing" || !soundError;
+
+        if (storageError) {
+          setStatus(storageError, true);
+        } else if (soundError) {
+          setStatus(soundError, true);
+        } else if (state.status === "running") {
+          setStatus("Timer running. Keep this page open for the alarm.", false);
+        } else if (state.status === "paused") {
+          setStatus("Timer paused. Resume when you are ready.", false);
+        } else if (state.status === "ringing") {
+          setStatus("Time is up. Your alarm is ringing.", false);
+        } else if (state.status === "complete") {
+          setStatus("Alarm stopped. Set another duration or start again.", false);
+        } else if (duration > 0) {
+          setStatus("Ready to focus for " + formatTime(duration) + ".", false);
+        } else {
+          setStatus("Set a duration to begin your custom timer.", false);
+        }
+      }
+
+      async function enableSound() {
+        var AudioContextType = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextType) {
+          soundError = "This browser does not support audio alarms.";
+          render();
+          return false;
+        }
+        try {
+          if (!audioContext || audioContext.state === "closed") audioContext = new AudioContextType();
+          if (audioContext.state !== "running") await audioContext.resume();
+          soundError = "";
+          return true;
+        } catch (error) {
+          soundError = "Allow sound in your browser to hear the alarm: " + error.message;
+          render();
+          return false;
+        }
+      }
+
+      function playTone(frequency, delay) {
+        if (!audioContext || audioContext.state !== "running") return;
+        var oscillator = audioContext.createOscillator();
+        var volume = audioContext.createGain();
+        var startAt = audioContext.currentTime + delay;
+        oscillator.type = "triangle";
+        oscillator.frequency.setValueAtTime(frequency, startAt);
+        volume.gain.setValueAtTime(0.001, startAt);
+        volume.gain.exponentialRampToValueAtTime(0.14, startAt + 0.025);
+        volume.gain.exponentialRampToValueAtTime(0.001, startAt + 0.28);
+        oscillator.connect(volume);
+        volume.connect(audioContext.destination);
+        oscillator.start(startAt);
+        oscillator.stop(startAt + 0.3);
+      }
+
+      function playAlarmPattern() {
+        if (state.status !== "ringing") return;
+        try {
+          playTone(880, 0);
+          playTone(660, 0.38);
+          playTone(880, 0.76);
+        } catch (error) {
+          soundError = "Alarm sound failed: " + error.message;
+          stopAlarmSound();
+          render();
+        }
+      }
+
+      async function startAlarm() {
+        if (state.status !== "ringing" || alarmInterval || alarmStarting) return;
+        if (!audioContext) {
+          soundError = "Tap “Enable alarm sound” to allow audio after reopening this page.";
+          render();
+          return;
+        }
+        alarmStarting = true;
+        var audioReady = await enableSound();
+        alarmStarting = false;
+        if (!audioReady || state.status !== "ringing") return;
+        playAlarmPattern();
+        alarmInterval = window.setInterval(playAlarmPattern, 1600);
+        render();
+      }
+
+      function stopAlarmSound() {
+        if (alarmInterval !== null) {
+          window.clearInterval(alarmInterval);
+          alarmInterval = null;
+        }
+      }
+
+      function startTimer() {
+        var duration = getFormDuration();
+        if (duration === null) {
+          durationForm.reportValidity();
+          setStatus("Enter whole numbers within the allowed ranges.", true);
+          return;
+        }
+        if (duration === 0) {
+          setStatus("Choose a duration greater than zero.", true);
+          return;
+        }
+
+        enableSound();
+        state.durationSeconds = duration;
+        state.remainingSeconds = duration;
+        state.endAt = Date.now() + duration * 1000;
+        state.status = "running";
+        saveState();
+        render();
+      }
+
+      function pauseTimer() {
+        state.remainingSeconds = getRemainingSeconds();
+        state.endAt = null;
+        state.status = "paused";
+        saveState();
+        render();
+      }
+
+      function resumeTimer() {
+        if (state.remainingSeconds <= 0) {
+          completeTimer();
+          return;
+        }
+        enableSound();
+        state.endAt = Date.now() + state.remainingSeconds * 1000;
+        state.status = "running";
+        saveState();
+        render();
+      }
+
+      function resetTimer() {
+        stopAlarmSound();
+        soundError = "";
+        state.endAt = null;
+        state.remainingSeconds = state.durationSeconds;
+        state.status = "idle";
+        setInputsFromDuration(state.durationSeconds);
+        saveState();
+        render();
+      }
+
+      function stopAlarm() {
+        stopAlarmSound();
+        soundError = "";
+        state.endAt = null;
+        state.remainingSeconds = 0;
+        state.status = "complete";
+        saveState();
+        render();
+      }
+
+      function completeTimer() {
+        if (state.status !== "running") return;
+        state.remainingSeconds = 0;
+        state.endAt = null;
+        state.status = "ringing";
+        saveState();
+        render();
+        startAlarm();
+      }
+
+      durationForm.addEventListener("input", function () {
+        if (state.status === "complete") {
+          state.status = "idle";
+          state.remainingSeconds = 0;
+        }
+        render();
+      });
+      startButton.addEventListener("click", startTimer);
+      pauseButton.addEventListener("click", pauseTimer);
+      resumeButton.addEventListener("click", resumeTimer);
+      resetButton.addEventListener("click", resetTimer);
+      stopAlarmButton.addEventListener("click", stopAlarm);
+      enableSoundButton.addEventListener("click", async function () {
+        if (await enableSound()) {
+          soundError = "";
+          startAlarm();
+          render();
+        }
+      });
+
+      setInputsFromDuration(state.durationSeconds);
+      render();
+      if (state.status === "ringing") startAlarm();
+
+      window.setInterval(function () {
+        if (state.status !== "running") return;
+        if (getRemainingSeconds() === 0) {
+          completeTimer();
+        } else {
+          render();
+        }
+      }, 250);
+    })();
+  </script>
+</body>
+</html>
