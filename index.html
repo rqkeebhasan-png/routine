@@ -3,32 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f5f7f3">
+  <meta name="theme-color" content="#F8FAFC">
   <title>Daily Routine — Study Planner</title>
   <style>
-    :root {
-      color-scheme: light;
-      --paper: #f5f7f3;
-      --surface: #ffffff;
-      --surface-soft: #f7f9f6;
-      --surface-hover: #edf3ee;
-      --ink: #26322a;
-      --muted: #68766d;
-      --line: #dce5dc;
-      --line-strong: #becdbf;
-      --green: #54775c;
-      --green-soft: #e7f0e8;
-      --track: #e5ece6;
-      --orange: #a95f32;
-      --shadow: 0 16px 50px rgba(37, 54, 40, .08);
-    }
-
-    @property --progress {
-      syntax: "<percentage>";
-      inherits: false;
-      initial-value: 0%;
-    }
-
     @property --timer-progress {
       syntax: "<percentage>";
       inherits: true;
@@ -138,37 +115,9 @@
       box-shadow: var(--shadow);
     }
 
-    .progress-card { display: flex; align-items: center; gap: 28px; padding: 25px 28px; }
-    .progress-ring {
-      --progress: 0%;
-      position: relative;
-      display: grid;
-      flex: 0 0 auto;
-      width: 94px;
-      height: 94px;
-      place-items: center;
-      border-radius: 50%;
-      background: conic-gradient(var(--green) var(--progress), var(--track) 0);
-      transition: --progress .85s cubic-bezier(.2,.8,.2,1), filter .3s ease;
-    }
-    .progress-ring::before {
-      position: absolute;
-      width: 76px;
-      height: 76px;
-      border-radius: 50%;
-      background: var(--surface);
-      content: "";
-    }
-    .progress-number { z-index: 1; font-size: 20px; font-weight: 750; letter-spacing: -.05em; }
     .progress-copy { min-width: 0; }
-    .progress-copy h2, .focus-card h2 { margin: 0; font-size: 16px; letter-spacing: -.025em; }
+    .progress-copy h2 { margin: 0; font-size: 16px; letter-spacing: -.025em; }
     .progress-copy p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-
-    .focus-card { padding: 23px 24px; }
-    .focus-heading { justify-content: space-between; margin-bottom: 15px; }
-    .focus-heading h2 { font-size: 14px; }
-    .focus-chip { padding: 5px 8px; border-radius: 20px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 700; }
-    .focus-card p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 
     .study-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     .study-metric { display: grid; gap: 5px; }
@@ -177,8 +126,6 @@
     .study-progress { height: 7px; margin: 15px 0 10px; overflow: hidden; border-radius: 99px; background: var(--track); }
     .study-progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--green); transition: width .45s ease; }
     .study-progress-label { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 11px; }
-    #study-progress-percent { color: var(--green); font-weight: 700; }
-
     .auth-dialog {
       width: min(440px, calc(100vw - 28px));
       max-height: min(620px, calc(100dvh - 32px));
@@ -464,11 +411,6 @@
       color: var(--muted);
       font-size: 11px;
     }
-    @media (max-width: 820px) {
-      .summary { grid-template-columns: 1fr; }
-      .focus-card { padding: 20px 24px; }
-    }
-
     @media (max-width: 680px) {
       .page { width: min(100% - 32px, 520px); padding-top: 18px; }
       .topbar { margin-bottom: 30px; }
@@ -478,8 +420,6 @@
       .custom-timer-link { min-height: 36px; padding: 0 9px; font-size: 11px; }
       .summary { gap: 11px; margin-bottom: 28px; }
       .progress-card { gap: 17px; padding: 18px; }
-      .progress-ring { width: 80px; height: 80px; }
-      .progress-ring::before { width: 64px; height: 64px; }
       .subject-grid { grid-template-columns: 1fr; gap: 10px; }
       .subject-tile { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; min-height: 108px; padding: 14px; }
       .subject-tile-icon { width: 42px; height: 42px; }
@@ -515,11 +455,35 @@
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
     }
   </style>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <aside class="sidebar" aria-label="Primary navigation">
+    <a class="sidebar-brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m9 14 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span>Daybook</span>
+    </a>
+    <p class="sidebar-label">Workspace</p>
+    <nav class="sidebar-nav" aria-label="Workspace">
+      <a class="nav-item is-active" data-app-nav="dashboard" href="#dashboard" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m3.5 10 8.5-7 8.5 7v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 20.5v-6h6v6" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        Overview
+      </a>
+      <a class="nav-item" data-app-nav="subjects" href="#subjects">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5v-12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8m-8 3h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        Subjects
+      </a>
+      <a class="nav-item" href="custom-timer.html">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="13" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 9v4l2.5 1.5M9 2h6m-3 0v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        Custom timer
+      </a>
+    </nav>
+  </aside>
   <main class="page">
     <header class="topbar">
-      <div class="brand">
+      <a class="brand topbar-brand mobile-brand" href="index.html">
         <span class="brand-mark" aria-hidden="true">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
             <path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -527,13 +491,12 @@
           </svg>
         </span>
         <span>Daybook</span>
-      </div>
+      </a>
       <div class="topbar-actions">
         <div class="date-label">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <time id="today"></time>
         </div>
-        <a class="custom-timer-link" href="custom-timer.html">Custom timer</a>
         <button class="account-button" id="account-button" type="button" aria-haspopup="dialog" aria-controls="auth-dialog">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0m8-10a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span id="account-button-label">Sign in</span>
@@ -567,69 +530,67 @@
     </dialog>
 
     <div id="home-view">
-    <section class="intro" aria-labelledby="page-title">
+    <section class="intro" id="dashboard" aria-labelledby="page-title">
       <p class="eyebrow">Your daily overview</p>
-      <h1 id="page-title">Make today count.</h1>
-      <p class="subtitle">A little progress, every day.</p>
+      <h1 id="page-title">Good day. Ready to focus?</h1>
+      <p class="subtitle">Your study plan, progress, and next session in one place.</p>
     </section>
 
     <section class="summary" aria-label="Daily study summary">
-      <article class="card progress-card">
-        <div class="progress-ring" id="progress-ring" role="img" aria-label="0% of today's study plan completed">
-          <span class="progress-number" id="progress-percent">0%</span>
-        </div>
-        <div class="progress-copy">
-          <h2 id="progress-title">Your day is ready</h2>
-          <p id="progress-description">Start a timer to track today's study progress.</p>
-        </div>
-      </article>
-      <article class="card focus-card">
-        <div class="focus-heading">
-          <h2>Planned vs studied</h2>
-          <span class="focus-chip" id="study-progress-percent">0% complete</span>
+      <article class="card progress-card" aria-labelledby="progress-title">
+        <div class="progress-top">
+          <div class="progress-copy">
+            <p class="eyebrow">Today's progress</p>
+            <h2 id="progress-title">Your plan is ready</h2>
+            <p id="progress-description">Choose a subject to start tracking your focus time.</p>
+          </div>
+          <div class="progress-badge" aria-label="Study plan completion">
+            <strong id="progress-percent">0%</strong>
+            <span>COMPLETE</span>
+          </div>
         </div>
         <div class="study-comparison">
-          <div class="study-metric"><span>Planned</span><strong id="study-planned">10.0 hrs</strong></div>
-          <div class="study-metric"><span>Studied</span><strong id="study-executed">0.0 hrs</strong></div>
+          <div class="study-metric"><span>Studied so far</span><strong id="study-executed">0.0 hrs</strong></div>
+          <div class="study-metric"><span>Daily plan</span><strong id="study-planned">10.0 hrs</strong></div>
         </div>
         <div class="study-progress" id="study-progress" role="progressbar" aria-label="Study plan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <span class="study-progress-fill" id="study-progress-fill"></span>
         </div>
-        <div class="study-progress-label"><span id="study-remaining">10.0 hours left in today's plan</span><span>Today</span></div>
+        <div class="study-progress-label"><span id="study-remaining">10.0 hours left in today's plan</span></div>
       </article>
     </section>
 
-    <div class="section-heading">
-      <h2>Your subjects</h2>
-      <span>Tap a subject to start a focus session</span>
+    <div class="section-heading" id="subjects">
+      <h2>Today's subjects</h2>
+      <span>Choose one to begin a focus session</span>
     </div>
     <section class="subject-grid" aria-label="Choose a study subject">
-      <button class="subject-tile" type="button" data-open-subject="cit" style="--tile-accent:#f0786d" aria-label="Open CIT timer">
+      <button class="subject-tile" type="button" data-open-subject="cit" aria-label="Open CIT timer">
         <span class="subject-tile-icon" aria-hidden="true">CIT</span>
         <span class="subject-tile-copy"><span class="subject-tile-name">CIT</span><span class="subject-tile-plan">3.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">03:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
-      <button class="subject-tile" type="button" data-open-subject="mathematics" style="--tile-accent:#e9a365" aria-label="Open Mathematics timer">
+      <button class="subject-tile" type="button" data-open-subject="mathematics" aria-label="Open Mathematics timer">
         <span class="subject-tile-icon" aria-hidden="true">MTH</span>
         <span class="subject-tile-copy"><span class="subject-tile-name">Mathematics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
-      <button class="subject-tile" type="button" data-open-subject="physics" style="--tile-accent:#82a8dc" aria-label="Open Physics timer">
+      <button class="subject-tile" type="button" data-open-subject="physics" aria-label="Open Physics timer">
         <span class="subject-tile-icon" aria-hidden="true">PHY</span>
         <span class="subject-tile-copy"><span class="subject-tile-name">Physics</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
-      <button class="subject-tile" type="button" data-open-subject="chemistry" style="--tile-accent:#d68bc0" aria-label="Open Chemistry timer">
+      <button class="subject-tile" type="button" data-open-subject="chemistry" aria-label="Open Chemistry timer">
         <span class="subject-tile-icon" aria-hidden="true">CHM</span>
         <span class="subject-tile-copy"><span class="subject-tile-name">Chemistry</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:00:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
-      <button class="subject-tile" type="button" data-open-subject="eee" style="--tile-accent:#73c4bb" aria-label="Open EEE timer">
+      <button class="subject-tile" type="button" data-open-subject="eee" aria-label="Open EEE timer">
         <span class="subject-tile-icon" aria-hidden="true">EEE</span>
         <span class="subject-tile-copy"><span class="subject-tile-name">EEE</span><span class="subject-tile-plan">1.5 hours planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:30:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
       </button>
-      <button class="subject-tile" type="button" data-open-subject="cce" style="--tile-accent:#d9bd75" aria-label="Open CCE timer">
+      <button class="subject-tile" type="button" data-open-subject="cce" aria-label="Open CCE timer">
         <span class="subject-tile-icon" aria-hidden="true">CCE</span>
         <span class="subject-tile-copy"><span class="subject-tile-name">CCE</span><span class="subject-tile-plan">1 hour planned</span><span class="subject-tile-progress" aria-hidden="true"><span class="subject-tile-progress-fill"></span></span><span class="subject-tile-state">Ready</span></span>
         <span><span class="subject-tile-time">01:00:00</span><span class="subject-tile-arrow" aria-hidden="true">›</span></span>
@@ -648,7 +609,7 @@
       </div>
       <div class="focus-sync-status" id="focus-sync-status" role="status" aria-live="polite"></div>
     <section class="timer-grid is-single" id="timer-grid" aria-label="Selected subject timer">
-      <article class="timer-card" data-subject="cit" style="--timer-accent:#f0786d" hidden>
+      <article class="timer-card" data-subject="cit" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">CIT</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -683,7 +644,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="mathematics" style="--timer-accent:#e9a365" hidden>
+      <article class="timer-card" data-subject="mathematics" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">MTH</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -718,7 +679,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="physics" style="--timer-accent:#82a8dc" hidden>
+      <article class="timer-card" data-subject="physics" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">PHY</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -753,7 +714,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="chemistry" style="--timer-accent:#d68bc0" hidden>
+      <article class="timer-card" data-subject="chemistry" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">CHM</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -788,7 +749,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="eee" style="--timer-accent:#73c4bb" hidden>
+      <article class="timer-card" data-subject="eee" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">EEE</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -823,7 +784,7 @@
           </div>
         </div>
       </article>
-      <article class="timer-card" data-subject="cce" style="--timer-accent:#d9bd75" hidden>
+      <article class="timer-card" data-subject="cce" hidden>
         <div class="timer-card-header">
           <span class="timer-subject-mark" aria-hidden="true">CCE</span>
           <span class="timer-card-status">Ready to focus</span>
@@ -861,6 +822,20 @@
     </section>
     </section>
   </main>
+  <nav class="mobile-nav" aria-label="Primary navigation">
+    <a class="nav-item is-active" data-app-nav="dashboard" href="#dashboard" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m3.5 10 8.5-7 8.5 7v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 20.5v-6h6v6" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      Overview
+    </a>
+    <a class="nav-item" data-app-nav="subjects" href="#subjects">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5v-12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20M8 7h8m-8 3h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      Subjects
+    </a>
+    <a class="nav-item" href="custom-timer.html">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="13" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 9v4l2.5 1.5M9 2h6m-3 0v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      Timer
+    </a>
+  </nav>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script>
     (function () {
@@ -889,6 +864,8 @@
 
       dateElement.textContent = dateFormatter.format(today);
       dateElement.setAttribute("datetime", dateKey);
+      document.getElementById("page-title").textContent =
+        (today.getHours() < 12 ? "Good morning" : today.getHours() < 18 ? "Good afternoon" : "Good evening") + ", ready to focus?";
 
       function setSyncStatus(message, isError) {
         var status = document.getElementById("sync-status");
@@ -1032,14 +1009,25 @@
         document.getElementById("home-view").hidden = true;
         document.getElementById("focus-view").hidden = false;
         document.getElementById("focus-view").setAttribute("aria-label", getSubjectLabel(selectedCard) + " focus timer");
+        setActiveNavigation("subjects");
       }
 
-      function showSubjects() {
+      function setActiveNavigation(section) {
+        document.querySelectorAll("[data-app-nav]").forEach(function (link) {
+          var active = link.getAttribute("data-app-nav") === section;
+          link.classList.toggle("is-active", active);
+          if (active) link.setAttribute("aria-current", "page");
+          else link.removeAttribute("aria-current");
+        });
+      }
+
+      function showSubjects(section) {
         document.getElementById("focus-view").hidden = true;
         document.getElementById("home-view").hidden = false;
         rows.forEach(function (row) {
           row.hidden = true;
         });
+        setActiveNavigation(section || "dashboard");
       }
 
       function formatTime(seconds) {
@@ -1267,11 +1255,9 @@
         var plannedHours = (plannedStudySeconds / 3600).toFixed(1);
         var remainingHours = (Math.max(0, plannedStudySeconds - studiedSeconds) / 3600).toFixed(1);
         document.getElementById("progress-percent").textContent = percent + "%";
-        document.getElementById("progress-ring").style.setProperty("--progress", percent + "%");
-        document.getElementById("progress-ring").setAttribute("aria-label", percent + "% of today's study plan completed");
+        document.querySelector(".progress-badge").setAttribute("aria-label", percent + "% of today's plan complete");
         document.getElementById("study-planned").textContent = plannedHours + " hrs";
         document.getElementById("study-executed").textContent = studiedHours + " hrs";
-        document.getElementById("study-progress-percent").textContent = percent + "% complete";
         document.getElementById("study-progress-fill").style.width = percent + "%";
         document.getElementById("study-progress").setAttribute("aria-valuenow", String(percent));
         document.getElementById("study-progress").setAttribute("aria-label", "Studied " + studiedHours + " of " + plannedHours + " planned hours");
@@ -1282,8 +1268,8 @@
           ? "You did it — fantastic work!"
           : studiedSeconds > 0 ? "Keep that momentum going" : "Your day is ready";
         document.getElementById("progress-description").textContent = completeCount === rows.length
-          ? "All " + plannedHours + " hours complete. Take a well-earned break."
-          : studiedHours + " of " + plannedHours + " hours studied · " + (rows.length - completeCount) + " subjects remaining.";
+          ? "Your daily goal is complete. Take a well-earned break."
+          : (rows.length - completeCount) + " subjects ready when you are.";
       }
 
       rows.forEach(function (row) {
@@ -1302,7 +1288,22 @@
         });
       });
 
-      document.getElementById("back-to-subjects").addEventListener("click", showSubjects);
+      document.getElementById("back-to-subjects").addEventListener("click", function () {
+        showSubjects("subjects");
+        document.getElementById("subjects").scrollIntoView({ behavior: "smooth" });
+      });
+      document.querySelectorAll("[data-app-nav]").forEach(function (link) {
+        link.addEventListener("click", function (event) {
+          event.preventDefault();
+          var section = link.getAttribute("data-app-nav");
+          showSubjects(section);
+          if (section === "subjects") {
+            document.getElementById("subjects").scrollIntoView({ behavior: "smooth" });
+          } else {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
+        });
+      });
       document.getElementById("account-button").addEventListener("click", function () {
         document.getElementById("auth-dialog").showModal();
       });
