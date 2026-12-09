@@ -19,6 +19,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
   background: var(--paper);
@@ -114,7 +115,15 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .topbar-actions { gap: 14px; }
 .date-label { color: var(--muted); font-size: 12px; }
 .account-button, .custom-timer-link { border-radius: 10px; }
-.account-button { color: var(--accent); }
+.account-button {
+  width: 38px;
+  min-width: 38px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--accent);
+}
+.account-button #account-button-label { display: none; }
 .account-button:hover { border-color: var(--line-strong); background: var(--surface-hover); }
 
 .intro { margin-bottom: 24px; }
@@ -212,6 +221,24 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .auth-button { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
 .auth-button.secondary { background: var(--surface-hover); color: var(--ink); border-color: var(--line); }
 .sync-status { color: var(--accent-strong); }
+.sync-status.is-loading::before,
+.focus-sync-status.is-loading::before {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: sync-status-spin .8s linear infinite;
+  content: "";
+  vertical-align: -1px;
+}
+@keyframes sync-status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-status.is-loading::before,
+  .focus-sync-status.is-loading::before { animation: none; }
+}
 
 .focus-view-heading { margin-bottom: 18px; }
 .back-button { border-radius: 10px; background: var(--surface); color: var(--accent); }

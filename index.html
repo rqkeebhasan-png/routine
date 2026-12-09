@@ -497,7 +497,7 @@
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3v3m10-3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <time id="today"></time>
         </div>
-        <button class="account-button" id="account-button" type="button" aria-haspopup="dialog" aria-controls="auth-dialog">
+        <button class="account-button" id="account-button" type="button" aria-label="Open account and sync settings" title="Account and sync settings" aria-haspopup="dialog" aria-controls="auth-dialog">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0m8-10a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span id="account-button-label">Sign in</span>
         </button>
@@ -512,7 +512,7 @@
         </div>
         <button class="auth-close" id="close-auth-button" type="button" aria-label="Close account dialog">×</button>
       </div>
-      <div class="sync-status" id="sync-status" role="status" aria-live="polite">Connecting to your database…</div>
+      <div class="sync-status is-loading" id="sync-status" role="status" aria-live="polite" aria-busy="true">Checking account status…</div>
       <div id="auth-controls" class="auth-controls">
         <label class="auth-field">Email
           <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com">
@@ -867,13 +867,17 @@
       document.getElementById("page-title").textContent =
         (today.getHours() < 12 ? "Good morning" : today.getHours() < 18 ? "Good afternoon" : "Good evening") + ", ready to focus?";
 
-      function setSyncStatus(message, isError) {
+      function setSyncStatus(message, isError, isLoading) {
         var status = document.getElementById("sync-status");
         status.textContent = message;
         status.classList.toggle("is-error", Boolean(isError));
+        status.classList.toggle("is-loading", Boolean(isLoading));
+        status.setAttribute("aria-busy", String(Boolean(isLoading)));
         var focusStatus = document.getElementById("focus-sync-status");
         focusStatus.textContent = message;
         focusStatus.classList.toggle("is-error", Boolean(isError));
+        focusStatus.classList.toggle("is-loading", Boolean(isLoading));
+        focusStatus.setAttribute("aria-busy", String(Boolean(isLoading)));
       }
 
       function readLocalState(key) {
@@ -1183,7 +1187,7 @@
         activeStorageKey = storageKey + "-" + currentUser.id;
         syncInProgress = true;
         setRoutineEnabled(false);
-        setSyncStatus("Loading your private progress…");
+        setSyncStatus("Loading your private progress…", false, true);
         try {
           await loadCloudState();
           setRoutineEnabled(true);
@@ -1242,8 +1246,8 @@
           tile.classList.toggle("is-done", complete);
           tile.querySelector(".subject-tile-time").textContent = formatTime(remaining);
           tile.querySelector(".subject-tile-progress-fill").style.width = subjectProgress + "%";
-          tile.querySelector(".subject-tile-state").textContent = tileStatus + " · " + subjectProgress + "%";
-          tile.setAttribute("aria-label", "Open " + subjectLabel + " timer. " + tileStatus + ", " + subjectProgress + "% complete, " + formatTime(remaining) + " remaining.");
+          tile.querySelector(".subject-tile-state").textContent = tileStatus;
+          tile.setAttribute("aria-label", "Open " + subjectLabel + " timer. " + tileStatus + ", " + formatTime(remaining) + " remaining of " + formatTime(plannedSeconds[subject]) + " planned.");
           button.disabled = syncInProgress || complete;
           button.setAttribute("aria-label", complete
             ? subjectLabel + " timer complete"
@@ -1318,13 +1322,13 @@
           setSyncStatus("Enter your email and password to create an account.", true);
           return;
         }
-        setSyncStatus("Creating your account…");
+        setSyncStatus("Creating your account…", false, true);
         try {
           var result = await supabaseClient.auth.signUp({ email: email, password: password });
           if (result.error) {
             setSyncStatus("Could not create account: " + result.error.message, true);
           } else if (result.data.session) {
-            setSyncStatus("Account created. Loading your progress…");
+            setSyncStatus("Account created. Loading your progress…", false, true);
           } else {
             setSyncStatus("Account created. Check your email to confirm, then sign in.");
           }
@@ -1340,7 +1344,7 @@
           setSyncStatus("Enter your email and password to sign in.", true);
           return;
         }
-        setSyncStatus("Signing in…");
+        setSyncStatus("Signing in…", false, true);
         try {
           var result = await supabaseClient.auth.signInWithPassword({ email: email, password: password });
           if (result.error) setSyncStatus("Sign-in failed: " + result.error.message, true);
@@ -1350,7 +1354,7 @@
       });
 
       document.getElementById("sign-out-button").addEventListener("click", async function () {
-        setSyncStatus("Signing out…");
+        setSyncStatus("Signing out…", false, true);
         try {
           var result = await supabaseClient.auth.signOut();
           if (result.error) setSyncStatus("Sign-out failed: " + result.error.message, true);
