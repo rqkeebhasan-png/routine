@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f5f4ef">
+  <meta name="theme-color" content="#111512">
   <title>Daily Routine — Study Planner</title>
   <style>
     :root {
-      color-scheme: light;
-      --paper: #f5f4ef;
-      --surface: #fffefa;
-      --ink: #20231f;
-      --muted: #777a72;
-      --line: #e9e8e1;
-      --green: #355b48;
-      --green-soft: #e8eee8;
-      --orange: #e59b63;
-      --shadow: 0 16px 50px rgba(37, 43, 36, .06);
+      color-scheme: dark;
+      --paper: #111512;
+      --surface: #1a201c;
+      --ink: #edf1ed;
+      --muted: #9ba79e;
+      --line: #303a33;
+      --green: #a4c0aa;
+      --green-soft: #26372c;
+      --orange: #dba477;
+      --shadow: 0 16px 50px rgba(0, 0, 0, .24);
     }
 
     @property --progress {
@@ -37,7 +37,7 @@
       margin: 0;
       min-height: 100vh;
       background:
-        radial-gradient(ellipse at 92% 3%, rgba(229, 155, 99, .12), transparent 28rem),
+        radial-gradient(ellipse at 92% 3%, rgba(164, 192, 170, .1), transparent 30rem),
         var(--paper);
       color: var(--ink);
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -80,16 +80,16 @@
       padding: 0 12px;
       border: 1px solid var(--line);
       border-radius: 12px;
-      background: rgba(255,254,250,.78);
+      background: rgba(26,32,28,.82);
       color: var(--green);
       font-size: 12px;
       font-weight: 680;
       cursor: pointer;
       transition: border-color .2s ease, background .2s ease, transform .2s ease, box-shadow .2s ease;
     }
-    .account-button:hover { transform: translateY(-1px); border-color: #cbd6cc; background: white; box-shadow: 0 6px 16px rgba(37,43,36,.07); }
+    .account-button:hover { transform: translateY(-1px); border-color: #58675c; background: #222a25; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
     .account-button:active { transform: translateY(0) scale(.98); }
-    .account-button:focus-visible, .auth-close:focus-visible, .back-button:focus-visible { outline: 3px solid rgba(53,91,72,.25); outline-offset: 3px; }
+    .account-button:focus-visible, .auth-close:focus-visible, .back-button:focus-visible { outline: 3px solid rgba(164,192,170,.3); outline-offset: 3px; }
     .account-button svg { width: 17px; height: 17px; }
 
     .intro { margin-bottom: clamp(22px, 3vw, 30px); }
@@ -112,7 +112,7 @@
     }
 
     .card {
-      border: 1px solid rgba(226, 225, 217, .8);
+      border: 1px solid var(--line);
       border-radius: 20px;
       background: var(--surface);
       box-shadow: var(--shadow);
@@ -128,7 +128,7 @@
       height: 94px;
       place-items: center;
       border-radius: 50%;
-      background: conic-gradient(var(--green) var(--progress), #e9ece6 0);
+      background: conic-gradient(var(--green) var(--progress), #303a33 0);
       transition: --progress .85s cubic-bezier(.2,.8,.2,1), filter .3s ease;
     }
     .progress-ring::before {
@@ -147,10 +147,17 @@
     .focus-card { padding: 23px 24px; }
     .focus-heading { justify-content: space-between; margin-bottom: 15px; }
     .focus-heading h2 { font-size: 14px; }
-    .focus-chip { padding: 5px 8px; border-radius: 20px; background: #f8eee5; color: #a45e2c; font-size: 10px; font-weight: 700; }
-    .focus-time { font-size: 29px; font-weight: 720; letter-spacing: -.055em; }
-    .focus-time span { color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
+    .focus-chip { padding: 5px 8px; border-radius: 20px; background: #293a2e; color: #bad1be; font-size: 10px; font-weight: 700; }
     .focus-card p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+
+    .study-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .study-metric { display: grid; gap: 5px; }
+    .study-metric span { color: var(--muted); font-size: 11px; }
+    .study-metric strong { font-size: 24px; font-weight: 720; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+    .study-progress { height: 7px; margin: 15px 0 10px; overflow: hidden; border-radius: 99px; background: #333d36; }
+    .study-progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--green); transition: width .45s ease; }
+    .study-progress-label { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 11px; }
+    #study-progress-percent { color: var(--green); font-weight: 700; }
 
     .auth-dialog {
       width: min(440px, calc(100vw - 28px));
@@ -158,13 +165,13 @@
       margin: auto;
       padding: 24px;
       overflow: auto;
-      border: 1px solid rgba(226, 225, 217, .9);
+      border: 1px solid var(--line);
       border-radius: 20px;
       background: var(--surface);
       color: var(--ink);
       box-shadow: 0 28px 90px rgba(0,0,0,.2);
     }
-    .auth-dialog::backdrop { background: rgba(26, 28, 25, .48); backdrop-filter: blur(4px); }
+    .auth-dialog::backdrop { background: rgba(0, 0, 0, .66); backdrop-filter: blur(4px); }
     .auth-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
     .auth-dialog-header h2 { margin: 0; font-size: 18px; letter-spacing: -.03em; }
     .auth-dialog-header p { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -176,7 +183,7 @@
       place-items: center;
       border: 1px solid var(--line);
       border-radius: 10px;
-      background: white;
+      background: #222a25;
       color: var(--muted);
       font-size: 19px;
       cursor: pointer;
@@ -192,12 +199,12 @@
       padding: 10px 12px;
       border: 1px solid var(--line);
       border-radius: 10px;
-      background: white;
+      background: #111512;
       color: var(--ink);
       font: inherit;
       font-size: 13px;
     }
-    .auth-field input:focus { outline: 2px solid rgba(53, 91, 72, .24); border-color: var(--green); }
+    .auth-field input:focus { outline: 2px solid rgba(164, 192, 170, .24); border-color: var(--green); }
     .auth-button {
       min-height: 40px;
       flex: 1;
@@ -205,12 +212,12 @@
       border: 1px solid var(--green);
       border-radius: 9px;
       background: var(--green);
-      color: white;
+      color: #172019;
       font-size: 12px;
       font-weight: 650;
       cursor: pointer;
     }
-    .auth-button.secondary { background: white; color: var(--green); }
+    .auth-button.secondary { background: #222a25; color: var(--green); }
     .auth-button:disabled { cursor: wait; opacity: .6; }
     .signed-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
     .signed-in-email { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
@@ -228,28 +235,28 @@
       min-width: 0;
       min-height: 116px;
       padding: 18px;
-      border: 1px solid rgba(226, 225, 217, .85);
+      border: 1px solid var(--line);
       border-radius: 17px;
-      background: rgba(255,254,250,.92);
-      box-shadow: 0 7px 22px rgba(37, 43, 36, .035);
+      background: rgba(26,32,28,.94);
+      box-shadow: 0 7px 22px rgba(0,0,0,.2);
       color: var(--ink);
       text-align: left;
       cursor: pointer;
       transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease, border-color .2s ease, background .2s ease;
     }
-    .subject-tile:hover { transform: translateY(-3px); border-color: #d7d9d0; box-shadow: 0 14px 32px rgba(37,43,36,.09); }
+    .subject-tile:hover { transform: translateY(-3px); border-color: #566258; background: #202823; box-shadow: 0 14px 32px rgba(0,0,0,.32); }
     .subject-tile:active { transform: translateY(-1px) scale(.995); }
-    .subject-tile:focus-visible { outline: 3px solid rgba(53,91,72,.25); outline-offset: 3px; }
+    .subject-tile:focus-visible { outline: 3px solid rgba(164,192,170,.3); outline-offset: 3px; }
     .subject-tile.is-running { border-color: color-mix(in srgb, var(--tile-accent) 46%, white); }
-    .subject-tile.is-done { background: #f0f3ef; }
+    .subject-tile.is-done { background: #1d2a21; }
     .subject-tile-icon {
       display: grid;
       width: 44px;
       height: 44px;
       place-items: center;
       border-radius: 14px;
-      background: color-mix(in srgb, var(--tile-accent) 13%, white);
-      color: color-mix(in srgb, var(--tile-accent) 75%, #222);
+      background: color-mix(in srgb, var(--tile-accent) 18%, #1a201c);
+      color: color-mix(in srgb, var(--tile-accent) 78%, #edf1ed);
       font-size: 10px;
       font-weight: 800;
       letter-spacing: -.02em;
@@ -257,14 +264,14 @@
     .subject-tile-copy { display: grid; min-width: 0; }
     .subject-tile-name { display: block; overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
     .subject-tile-plan { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
-    .subject-tile-progress { display: block; height: 5px; margin-top: 10px; overflow: hidden; border-radius: 99px; background: #ecece6; }
+    .subject-tile-progress { display: block; height: 5px; margin-top: 10px; overflow: hidden; border-radius: 99px; background: #333d36; }
     .subject-tile-progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--tile-accent); transition: width .65s cubic-bezier(.2,.8,.2,1); }
     .subject-tile-state { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; }
     .subject-tile.is-running .subject-tile-state { color: var(--green); font-weight: 700; }
     .subject-tile.is-done .subject-tile-state { color: var(--green); font-weight: 700; }
-    .subject-tile-time { min-width: 68px; color: #4a4b45; font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
+    .subject-tile-time { min-width: 68px; color: #dbe2dc; font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
     .subject-tile.is-running .subject-tile-time { color: var(--green); }
-    .subject-tile-arrow { display: block; margin-top: 5px; color: #a2a49b; font-size: 16px; font-weight: 400; text-align: right; transition: transform .2s ease, color .2s ease; }
+    .subject-tile-arrow { display: block; margin-top: 5px; color: #79867d; font-size: 16px; font-weight: 400; text-align: right; transition: transform .2s ease, color .2s ease; }
     .subject-tile:hover .subject-tile-arrow { transform: translateX(3px); color: var(--green); }
     .focus-view-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
     .back-button {
@@ -282,7 +289,7 @@
       cursor: pointer;
     }
     .back-button { transition: border-color .2s ease, background .2s ease, transform .2s ease; }
-    .back-button:hover { transform: translateX(-2px); border-color: #cbd6cc; background: white; }
+    .back-button:hover { transform: translateX(-2px); border-color: #58675c; background: #222a25; }
     .focus-view-label { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
     .focus-sync-status { min-height: 18px; margin: 0 auto 10px; color: var(--muted); font-size: 11px; text-align: center; }
     .focus-sync-status.is-error { color: #a33d32; }
@@ -536,9 +543,9 @@
 
     <div id="home-view">
     <section class="intro" aria-labelledby="page-title">
-      <p class="eyebrow">A little progress, every day</p>
-      <h1 id="page-title">Your daily routine</h1>
-      <p class="subtitle">A focused day is built one study session at a time.</p>
+      <p class="eyebrow">Your daily overview</p>
+      <h1 id="page-title">Make today count.</h1>
+      <p class="subtitle">A little progress, every day.</p>
     </section>
 
     <section class="summary" aria-label="Daily study summary">
@@ -553,17 +560,23 @@
       </article>
       <article class="card focus-card">
         <div class="focus-heading">
-          <h2>Today's study goal</h2>
-          <span class="focus-chip">STAY CURIOUS</span>
+          <h2>Planned vs studied</h2>
+          <span class="focus-chip" id="study-progress-percent">0% complete</span>
         </div>
-        <div class="focus-time">10 <span>hours planned</span></div>
-        <p>Six subject countdowns · one timer at a time</p>
+        <div class="study-comparison">
+          <div class="study-metric"><span>Planned</span><strong id="study-planned">10.0 hrs</strong></div>
+          <div class="study-metric"><span>Studied</span><strong id="study-executed">0.0 hrs</strong></div>
+        </div>
+        <div class="study-progress" id="study-progress" role="progressbar" aria-label="Study plan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span class="study-progress-fill" id="study-progress-fill"></span>
+        </div>
+        <div class="study-progress-label"><span id="study-remaining">10.0 hours left in today's plan</span><span>Today</span></div>
       </article>
     </section>
 
     <div class="section-heading">
-      <h2>Choose a subject</h2>
-      <span>Tap a subject to open its timer</span>
+      <h2>Your subjects</h2>
+      <span>Tap a subject to start a focus session</span>
     </div>
     <section class="subject-grid" aria-label="Choose a study subject">
       <button class="subject-tile" type="button" data-open-subject="cit" style="--tile-accent:#f0786d" aria-label="Open CIT timer">
@@ -1173,6 +1186,9 @@
         var studiedSeconds = 0;
         var completeCount = 0;
         var now = Date.now();
+        var plannedStudySeconds = getSubjects().reduce(function (total, subject) {
+          return total + plannedSeconds[subject];
+        }, 0);
 
         rows.forEach(function (row, index) {
           var subject = row.getAttribute("data-subject");
@@ -1221,17 +1237,28 @@
             : (running ? "Pause " : remaining < plannedSeconds[subject] ? "Resume " : "Start ") + subjectLabel + " timer");
         });
 
-        var percent = completeCount === rows.length ? 100 : Math.min(99, Math.floor(studiedSeconds / 36000 * 100));
+        var percent = plannedStudySeconds > 0 ? Math.min(100, Math.round(studiedSeconds / plannedStudySeconds * 100)) : 0;
         var studiedHours = (studiedSeconds / 3600).toFixed(1);
+        var plannedHours = (plannedStudySeconds / 3600).toFixed(1);
+        var remainingHours = (Math.max(0, plannedStudySeconds - studiedSeconds) / 3600).toFixed(1);
         document.getElementById("progress-percent").textContent = percent + "%";
         document.getElementById("progress-ring").style.setProperty("--progress", percent + "%");
         document.getElementById("progress-ring").setAttribute("aria-label", percent + "% of today's study plan completed");
+        document.getElementById("study-planned").textContent = plannedHours + " hrs";
+        document.getElementById("study-executed").textContent = studiedHours + " hrs";
+        document.getElementById("study-progress-percent").textContent = percent + "% complete";
+        document.getElementById("study-progress-fill").style.width = percent + "%";
+        document.getElementById("study-progress").setAttribute("aria-valuenow", String(percent));
+        document.getElementById("study-progress").setAttribute("aria-label", "Studied " + studiedHours + " of " + plannedHours + " planned hours");
+        document.getElementById("study-remaining").textContent = remainingHours === "0.0"
+          ? "Daily study plan complete"
+          : remainingHours + " hours left in today's plan";
         document.getElementById("progress-title").textContent = completeCount === rows.length
           ? "You did it — fantastic work!"
           : studiedSeconds > 0 ? "Keep that momentum going" : "Your day is ready";
         document.getElementById("progress-description").textContent = completeCount === rows.length
-          ? "All 10 hours complete. Take a well-earned break."
-          : studiedHours + " of 10 hours studied · " + (rows.length - completeCount) + " subjects remaining.";
+          ? "All " + plannedHours + " hours complete. Take a well-earned break."
+          : studiedHours + " of " + plannedHours + " hours studied · " + (rows.length - completeCount) + " subjects remaining.";
       }
 
       rows.forEach(function (row) {
