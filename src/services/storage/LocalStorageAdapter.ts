@@ -1,7 +1,6 @@
 import type {
   AppSettings,
   BackupPayload,
-  DailyRuleCheckMap,
   ExamOffsetMap,
   StudySessionRecord,
 } from '../../types';
@@ -14,7 +13,6 @@ const PREFIX = 'pstu_routine_v1_';
 const KEYS = {
   settings: `${PREFIX}settings`,
   sessions: `${PREFIX}sessions`,
-  dailyRules: `${PREFIX}daily_rules`,
   examOffsets: `${PREFIX}exam_offsets`,
 } as const;
 
@@ -68,14 +66,6 @@ export class LocalStorageAdapter implements DataAdapter {
     this.saveSessions(list);
   }
 
-  getDailyRules(): DailyRuleCheckMap {
-    return safeRead<DailyRuleCheckMap>(KEYS.dailyRules, {});
-  }
-
-  saveDailyRules(map: DailyRuleCheckMap): void {
-    safeWrite(KEYS.dailyRules, map);
-  }
-
   getExamOffsets(): ExamOffsetMap {
     return safeRead<ExamOffsetMap>(KEYS.examOffsets, {});
   }
@@ -90,7 +80,6 @@ export class LocalStorageAdapter implements DataAdapter {
       exportedAt: new Date().toISOString(),
       settings: this.getSettings(),
       sessions: this.getSessions(),
-      dailyRules: this.getDailyRules(),
       examOffsets: this.getExamOffsets(),
     };
   }
@@ -101,7 +90,6 @@ export class LocalStorageAdapter implements DataAdapter {
     }
     if (payload.settings) this.saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings });
     if (Array.isArray(payload.sessions)) this.saveSessions(payload.sessions);
-    if (payload.dailyRules) this.saveDailyRules(payload.dailyRules);
     if (payload.examOffsets) this.saveExamOffsets(payload.examOffsets);
   }
 

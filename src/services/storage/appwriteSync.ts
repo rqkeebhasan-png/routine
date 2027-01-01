@@ -2,7 +2,6 @@ import { ID, Query, type Models } from 'appwrite';
 import type {
   AppSettings,
   BackupPayload,
-  DailyRuleCheckMap,
   ExamOffsetMap,
   StudySessionRecord,
 } from '../../types';
@@ -165,29 +164,6 @@ export async function removeSession(userId: string, sessionId: string): Promise<
   }
 }
 
-export async function pushDailyRule(
-  userId: string,
-  dateKey: string,
-  checks: DailyRuleCheckMap[string]
-): Promise<void> {
-  const db = getAppwriteTablesDB();
-  await db.upsertRow({
-    databaseId: DB_ID,
-    tableId: COL.dailyRules,
-    rowId: makeAppwriteRowId(userId, `rules_${dateKey}`),
-    data: {
-      userId,
-      dateKey,
-      pastQuestions: Boolean(checks?.past_questions),
-      closedBook: Boolean(checks?.closed_book),
-      pomodoroPhone: Boolean(checks?.pomodoro_phone),
-      sleep7h: Boolean(checks?.sleep_7h),
-      updatedAt: new Date().toISOString(),
-    },
-    permissions: ownerPermissions(userId),
-  });
-}
-
 export async function pushExamOffset(
   userId: string,
   dateKey: string,
@@ -218,7 +194,6 @@ type AnyRow = Models.DefaultRow;
 export interface MergedSyncResult {
   settings: AppSettings;
   sessions: StudySessionRecord[];
-  dailyRules: DailyRuleCheckMap;
   examOffsets: ExamOffsetMap;
   syncedAt: string;
 }
@@ -230,10 +205,9 @@ export async function syncFullState(
   const db = getAppwriteTablesDB();
   const q = [Query.equal('userId', userId), Query.limit(500)];
 
-  const [settingsRes, sessionsRes, rulesRes, offsetsRes] = await Promise.all([
+  const [settingsRes, sessionsRes, offsetsRes] = await Promise.all([
     db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.userSettings, queries: q }),
     db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.studySessions, queries: q }),
-    db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.dailyRules, queries: q }),
     db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.examOffsets, queries: q }),
   ]);
 
@@ -298,23 +272,7 @@ export async function syncFullState(
       .map((s) => pushSession(userId, s))
   );
 
-  // 3. Daily Rules
-  const mergedRules: DailyRuleCheckMap = { ...local.dailyRules };
-  for (const r of rulesRes.rows) {
-    const dKey = String(r.dateKey);
-    const localDay = mergedRules[dKey] ?? {};
-    mergedRules[dKey] = {
-      past_questions: Boolean(localDay.past_questions || r.pastQuestions),
-      closed_book: Boolean(localDay.closed_book || r.closedBook),
-      pomodoro_phone: Boolean(localDay.pomodoro_phone || r.pomodoroPhone),
-      sleep_7h: Boolean(localDay.sleep_7h || r.sleep7h),
-    };
-  }
-  await Promise.all(
-    Object.entries(mergedRules).map(([dKey, checks]) => pushDailyRule(userId, dKey, checks))
-  );
-
-  // 4. Exam Offsets
+  // 3. Exam Offsets
   const mergedOffsets: ExamOffsetMap = { ...local.examOffsets };
   for (const r of offsetsRes.rows) {
     const dKey = String(r.dateKey);
@@ -332,7 +290,6 @@ export async function syncFullState(
   return {
     settings: mergedSettings,
     sessions: mergedSessions.map((s) => ({ ...s, syncStatus: 'synced' })),
-    dailyRules: mergedRules,
     examOffsets: mergedOffsets,
     syncedAt: new Date().toISOString(),
   };

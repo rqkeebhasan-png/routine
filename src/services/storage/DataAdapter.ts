@@ -1,7 +1,6 @@
 import type {
   AppSettings,
   BackupPayload,
-  DailyRuleCheckMap,
   ExamOffsetMap,
   StudySessionRecord,
 } from '../../types';
@@ -18,9 +17,6 @@ export interface DataAdapter {
   getSessions(): StudySessionRecord[];
   saveSessions(sessions: StudySessionRecord[]): void;
   upsertSession(session: StudySessionRecord): void;
-
-  getDailyRules(): DailyRuleCheckMap;
-  saveDailyRules(map: DailyRuleCheckMap): void;
 
   getExamOffsets(): ExamOffsetMap;
   saveExamOffsets(map: ExamOffsetMap): void;

@@ -1,7 +1,6 @@
 import type {
   ExamItem,
   RoutinePhase,
-  StudyRule,
   SubjectCode,
   SubjectMeta,
 } from '../types';
@@ -652,37 +651,6 @@ export const CIT_DAILY_TOPICS: Record<string, { en: string; bn: string }> = {
     bn: 'বিগত প্রশ্ন, হাতে প্রোগ্রাম লিখে রিভিশন',
   },
 };
-
-export const STUDY_RULES: StudyRule[] = [
-  {
-    id: 'past_questions',
-    titleEn: 'Past Questions First',
-    titleBn: 'বিগত প্রশ্ন আগে',
-    detailEn: 'Collect past year questions first; study frequently repeated topics first.',
-    detailBn: 'আগে বিগত বছরের প্রশ্ন জোগাড় করো, বারবার আসা টপিক আগে পড়ো।',
-  },
-  {
-    id: 'closed_book',
-    titleEn: 'Close Book & Solve',
-    titleBn: 'বই বন্ধ করে সমাধান',
-    detailEn: "Don't just read — close the book and solve; write and run code.",
-    detailBn: 'শুধু পড়বে না, বই বন্ধ করে সমাধান করো; কোড লিখে রান করো।',
-  },
-  {
-    id: 'pomodoro_phone',
-    titleEn: '50/10 & Phone Away',
-    titleBn: '৫০/১০ ও ফোন দূরে',
-    detailEn: '50 minutes study, 10 minutes break. Keep your phone away.',
-    detailBn: '৫০ মিনিট পড়া, ১০ মিনিট বিরতি। ফোন দূরে রাখো।',
-  },
-  {
-    id: 'sleep_7h',
-    titleEn: 'Sleep 7+ Hours',
-    titleBn: 'অন্তত ৭ ঘণ্টা ঘুম',
-    detailEn: 'Sleep at least 7 hours every night starting at 11:00 PM.',
-    detailBn: 'অন্তত ৭ ঘণ্টা ঘুমাও।',
-  },
-];
 
 export const PLAN_META = {
   titleEn: '1st Semester Final: Routine & Study Plan',

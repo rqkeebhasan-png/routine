@@ -4,7 +4,6 @@ import { computeTimerSnapshot, getBlockElapsedFocusSeconds } from '../engine/tim
 import { dataAdapter } from '../services/storage';
 import {
   getCurrentCloudUser,
-  pushDailyRule,
   pushExamOffset,
   pushSession,
   pushSettings,
@@ -19,9 +18,7 @@ import type {
   ActiveTimerSnapshot,
   AppSettings,
   BackupPayload,
-  DailyRuleCheckMap,
   ExamOffsetMap,
-  StudyRule,
   StudySessionRecord,
   SubjectCode,
   ViewRoute,
@@ -71,10 +68,6 @@ interface AppContextValue {
   }) => void;
   deleteSession: (id: string) => void;
 
-  // Daily Rules
-  dailyRules: DailyRuleCheckMap;
-  toggleDailyRule: (dateKey: string, ruleId: StudyRule['id']) => void;
-
   // Exam Day Recovery Offsets
   examOffsets: ExamOffsetMap;
   setExamDayOffset: (dateKey: string, startMinutes: number, durationMinutes: number) => void;
@@ -113,9 +106,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [settings, setSettings] = useState<AppSettings>(() => dataAdapter.getSettings());
   const [sessions, setSessions] = useState<StudySessionRecord[]>(() => dataAdapter.getSessions());
-  const [dailyRules, setDailyRules] = useState<DailyRuleCheckMap>(() =>
-    dataAdapter.getDailyRules()
-  );
   const [examOffsets, setExamOffsets] = useState<ExamOffsetMap>(() => dataAdapter.getExamOffsets());
 
   // Cloud Sync & Auth State
@@ -376,12 +366,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const merged = await syncFullState(user.id, localBackup);
       dataAdapter.saveSettings(merged.settings);
       dataAdapter.saveSessions(merged.sessions);
-      dataAdapter.saveDailyRules(merged.dailyRules);
       dataAdapter.saveExamOffsets(merged.examOffsets);
 
       setSettings(merged.settings);
       setSessions(merged.sessions);
-      setDailyRules(merged.dailyRules);
       setExamOffsets(merged.examOffsets);
       setCloudLastSyncedAt(merged.syncedAt);
       setCloudSyncState('synced');
@@ -623,25 +611,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [sessions]
   );
 
-  const toggleDailyRule = useCallback((dateKey: string, ruleId: StudyRule['id']) => {
-    setDailyRules((prev) => {
-      const dayMap = prev[dateKey] ?? {};
-      const updatedDay = {
-        ...dayMap,
-        [ruleId]: !dayMap[ruleId],
-      };
-      const next: DailyRuleCheckMap = {
-        ...prev,
-        [dateKey]: updatedDay,
-      };
-      dataAdapter.saveDailyRules(next);
-      if (cloudUserRef.current) {
-        pushDailyRule(cloudUserRef.current.id, dateKey, updatedDay).catch(() => {});
-      }
-      return next;
-    });
-  }, []);
-
   const setExamDayOffset = useCallback(
     (dateKey: string, startMinutes: number, durationMinutes: number) => {
       setExamOffsets((prev) => {
@@ -677,7 +646,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dataAdapter.importBackup(payload);
     setSettings(dataAdapter.getSettings());
     setSessions(dataAdapter.getSessions());
-    setDailyRules(dataAdapter.getDailyRules());
     setExamOffsets(dataAdapter.getExamOffsets());
   }, []);
 
@@ -685,7 +653,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dataAdapter.clearAll();
     setSettings(dataAdapter.getSettings());
     setSessions([]);
-    setDailyRules({});
     setExamOffsets({});
   }, []);
 
@@ -709,8 +676,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     completeActiveSession,
     addManualSession,
     deleteSession,
-    dailyRules,
-    toggleDailyRule,
     examOffsets,
     setExamDayOffset,
     exportData,

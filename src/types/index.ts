@@ -195,12 +195,6 @@ export interface StudySessionRecord {
   syncStatus: SyncStatus;
 }
 
-export interface DailyRuleCheckMap {
-  [dateKey: string]: {
-    [ruleId in StudyRule['id']]?: boolean;
-  };
-}
-
 export interface ExamOffsetMap {
   [dateKey: string]: {
     recoveryStartMinutes: number;
@@ -213,6 +207,5 @@ export interface BackupPayload {
   exportedAt: string;
   settings: AppSettings;
   sessions: StudySessionRecord[];
-  dailyRules: DailyRuleCheckMap;
   examOffsets: ExamOffsetMap;
 }

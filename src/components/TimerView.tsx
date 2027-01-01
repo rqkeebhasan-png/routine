@@ -4,7 +4,6 @@ import {
   ArrowRight,
   BedDouble,
   Brain,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -19,7 +18,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PLAN_META, STUDY_RULES, SUBJECTS } from '../data/studyPlan';
+import { PLAN_META, SUBJECTS } from '../data/studyPlan';
 import { getBlockElapsedFocusSeconds, getNextExam, toEpochMs } from '../engine/timerEngine';
 import {
   formatClock12,
@@ -44,8 +43,6 @@ export const TimerView: React.FC = () => {
     pauseActiveSession,
     resumeActiveSession,
     completeActiveSession,
-    dailyRules,
-    toggleDailyRule,
     navigate,
     setZenMode,
     isPreviewMode,
@@ -226,9 +223,6 @@ export const TimerView: React.FC = () => {
       settings.numerals
     );
   }
-
-  const todayRules = dailyRules[snapshot.dateKey] ?? {};
-  const rulesDoneCount = STUDY_RULES.filter((r) => todayRules[r.id]).length;
 
   const isBlockActiveStudy =
     snapshot.status === 'focus' || snapshot.status === 'recall' || snapshot.status === 'break';
@@ -931,56 +925,6 @@ export const TimerView: React.FC = () => {
                       />
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Study Rules Daily Check */}
-          <section className="card-surface rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold">
-                {isBn ? 'পড়ার ৪টি নিয়ম' : 'Daily Study Rules'}
-              </h2>
-              <span className="font-clock text-xs px-2 py-0.5 rounded-full card-inset text-[var(--text-secondary)]">
-                {localizeDigits(rulesDoneCount, settings.numerals)}/{localizeDigits(STUDY_RULES.length, settings.numerals)}
-              </span>
-            </div>
-            <div className="space-y-2">
-              {STUDY_RULES.map((rule) => {
-                const checked = Boolean(todayRules[rule.id]);
-                return (
-                  <button
-                    key={rule.id}
-                    onClick={() => toggleDailyRule(snapshot.dateKey, rule.id)}
-                    className={`w-full flex items-start gap-3 p-2.5 rounded-xl border text-left transition-all ${
-                      checked
-                        ? 'bg-emerald-500/10 border-emerald-500/30'
-                        : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)] bg-[var(--bg-inset)]/40'
-                    }`}
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-md mt-0.5 flex items-center justify-center shrink-0 border transition-colors ${
-                        checked
-                          ? 'bg-emerald-500 border-emerald-500 text-slate-950'
-                          : 'border-[var(--border-strong)]'
-                      }`}
-                    >
-                      {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </span>
-                    <div className="min-w-0">
-                      <div
-                        className={`text-xs font-semibold ${
-                          checked ? 'text-emerald-500 line-through' : 'text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {isBn ? rule.titleBn : rule.titleEn}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                        {isBn ? rule.detailBn : rule.detailEn}
-                      </div>
-                    </div>
-                  </button>
                 );
               })}
             </div>
