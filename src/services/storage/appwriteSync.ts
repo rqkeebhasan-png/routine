@@ -2,9 +2,35 @@ import { ID, Query, type Models } from 'appwrite';
 import type {
   AppSettings,
   BackupPayload,
+  BlockId,
   ExamOffsetMap,
   StudySessionRecord,
 } from '../../types';
+
+// Maps pure dynamic block IDs to the existing Appwrite TablesDB enum values
+// so zero destructive schema migration is needed.
+const TO_REMOTE_BLOCK_ID: Record<BlockId, string> = {
+  primary: 'morning',
+  secondary: 'midday',
+  tertiary: 'afternoon',
+  recovery: 'recovery',
+  exam: 'exam',
+  morning: 'morning',
+  midday: 'midday',
+  afternoon: 'afternoon',
+  evening: 'evening',
+  recall: 'recall',
+};
+
+const FROM_REMOTE_BLOCK_ID: Record<string, BlockId> = {
+  morning: 'primary',
+  midday: 'secondary',
+  afternoon: 'tertiary',
+  recovery: 'recovery',
+  exam: 'exam',
+  evening: 'tertiary',
+  recall: 'primary',
+};
 import { getAppwriteAccount, getAppwriteTablesDB } from './appwriteClient';
 import { APPWRITE_CONFIG } from './appwriteConfig';
 import { makeAppwriteRowId, mergeSessions, ownerPermissions } from './syncUtils';
@@ -135,7 +161,7 @@ export async function pushSession(userId: string, session: StudySessionRecord): 
       userId,
       clientId: session.id,
       dateKey: session.dateKey,
-      blockId: session.blockId,
+      blockId: TO_REMOTE_BLOCK_ID[session.blockId] ?? 'morning',
       subject: session.subject,
       plannedMinutes: Math.max(0, Math.round(session.plannedMinutes)),
       focusedSeconds: Math.max(0, Math.round(session.focusedSeconds)),
@@ -242,7 +268,7 @@ export async function syncFullState(
     id: String(r.clientId),
     userId,
     dateKey: String(r.dateKey),
-    blockId: r.blockId,
+    blockId: FROM_REMOTE_BLOCK_ID[String(r.blockId)] ?? 'primary',
     subject: r.subject,
     plannedMinutes: Number(r.plannedMinutes ?? 0),
     focusedSeconds: Number(r.focusedSeconds ?? 0),

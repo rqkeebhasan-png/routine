@@ -40,6 +40,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     snapshot,
     isPreviewMode,
     exitPreviewMode,
+    runningSession,
     cloudUser,
     cloudSyncState,
     openAuthModal,
@@ -47,18 +48,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const isBn = settings.language === 'bn';
 
-  const statusDotColor =
-    snapshot.status === 'focus'
-      ? '#F59E0B'
-      : snapshot.status === 'break'
-        ? '#10B981'
-        : snapshot.status === 'recall'
-          ? '#818CF8'
-          : snapshot.status === 'exam'
-            ? '#F43F5E'
-            : snapshot.status === 'sleep'
-              ? '#64748B'
-              : '#9CA3AF';
+  const statusDotColor = runningSession
+    ? '#F59E0B'
+    : snapshot.schedule.kind === 'exam'
+      ? '#F43F5E'
+      : '#10B981';
 
   const toggleLanguage = () => {
     const nextLang = isBn ? 'en' : 'bn';
@@ -219,7 +213,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     : 'Sign in to sync'}
               </span>
             </span>
-            <span className="font-clock shrink-0 ml-1">v1.1</span>
+            <span className="font-clock shrink-0 ml-1">v1.2</span>
           </button>
         </div>
       </aside>

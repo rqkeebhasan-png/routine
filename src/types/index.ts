@@ -8,6 +8,19 @@ export type ViewRoute = 'timer' | 'schedule' | 'exams' | 'analytics' | 'settings
 
 export type SyncStatus = 'local' | 'pending' | 'synced';
 
+export type BlockId =
+  | 'primary'
+  | 'secondary'
+  | 'tertiary'
+  | 'recovery'
+  | 'exam'
+  // Legacy values kept readable for backwards-compatible session imports/sync
+  | 'morning'
+  | 'midday'
+  | 'afternoon'
+  | 'evening'
+  | 'recall';
+
 export interface SubjectMeta {
   code: SubjectCode;
   nameEn: string;
@@ -29,7 +42,7 @@ export interface ExamItem {
   titleBn: string;
   timeEn: string;
   timeBn: string;
-  startMinutes: number; // minutes from midnight
+  startMinutes: number; // minutes from midnight (Asia/Dhaka)
   endMinutes: number;
   group?: string;
   tentative?: boolean;
@@ -39,6 +52,9 @@ export interface ExamItem {
 export interface SubjectAllocation {
   subject: SubjectCode;
   hours: number;
+  role: 'primary' | 'secondary' | 'tertiary' | 'recovery';
+  labelEn: string;
+  labelBn: string;
 }
 
 export interface RoutinePhase {
@@ -48,117 +64,66 @@ export interface RoutinePhase {
   labelEn: string;
   labelBn: string;
   allocations: SubjectAllocation[];
-  blocks: BlockTemplate[];
 }
 
-export interface BlockSegmentTemplate {
-  subject: SubjectCode;
-  offsetMinutes: number; // relative to block start
-  durationMinutes: number;
-  noteEn?: string;
-  noteBn?: string;
-}
-
-export interface BlockTemplate {
-  id: 'morning' | 'midday' | 'afternoon' | 'evening' | 'recall' | 'exam' | 'recovery';
-  labelEn: string;
-  labelBn: string;
-  startMinutes: number; // minutes from midnight
-  endMinutes: number;
-  primarySubject: SubjectCode;
-  isHardTopic?: boolean;
-  hasPomodoroCycles: boolean;
-  segments: BlockSegmentTemplate[];
-}
-
-export interface SubCycle {
-  index: number;
-  kind: 'focus' | 'break' | 'recall' | 'exam';
-  startMinutes: number;
-  endMinutes: number;
-  durationMinutes: number;
+/**
+ * One complete, continuous timer block for a single subject assigned to a specific date.
+ * Never split across multiple smaller wall-clock windows.
+ */
+export interface SubjectBlock {
+  id: 'primary' | 'secondary' | 'tertiary' | 'recovery' | 'exam';
+  kind: 'study' | 'exam';
+  dateKey: string; // YYYY-MM-DD
+  order: number;
   subject: SubjectCode;
   labelEn: string;
   labelBn: string;
-}
-
-export interface ResolvedBlock extends BlockTemplate {
-  dateKey: string;
-  cycles: SubCycle[];
-  totalFocusMinutes: number;
-  totalMinutes: number;
+  durationHours: number;
+  durationMinutes: number;
+  durationSeconds: number;
+  topicFocusEn?: string;
+  topicFocusBn?: string;
+  examTimeEn?: string;
+  examTimeBn?: string;
+  examStartMinutes?: number;
+  examEndMinutes?: number;
 }
 
 export interface DailySchedule {
-  dateKey: string; // YYYY-MM-DD
-  kind: 'study' | 'exam' | 'practical' | 'buffer';
+  dateKey: string; // YYYY-MM-DD (Asia/Dhaka by default)
+  kind: 'study' | 'exam' | 'practical' | 'unscheduled';
   phase?: RoutinePhase;
   exam?: ExamItem;
   allocations: SubjectAllocation[];
-  blocks: ResolvedBlock[];
+  blocks: SubjectBlock[];
   totalPlannedHours: number;
-  sleepStartMinutes: number; // 23:00 = 1380
+  totalPlannedMinutes: number;
   dailyTopicFocusEn?: string;
   dailyTopicFocusBn?: string;
   notesEn?: string;
   notesBn?: string;
 }
 
-export interface TopicItem {
-  id: string;
-  subject: SubjectCode;
-  groupEn: string;
-  groupBn: string;
-  titleEn: string;
-  titleBn: string;
-  targetDate?: string; // YYYY-MM-DD
-  targetDateLabelEn?: string;
-  targetDateLabelBn?: string;
-  isCustom?: boolean;
-  order: number;
-}
-
-export interface StudyRule {
-  id: 'past_questions' | 'closed_book' | 'pomodoro_phone' | 'sleep_7h';
-  titleEn: string;
-  titleBn: string;
-  detailEn: string;
-  detailBn: string;
-}
-
-export type TimerStatus =
-  | 'focus'
-  | 'break'
-  | 'recall'
-  | 'exam'
-  | 'gap'
-  | 'sleep';
-
-export interface ActiveTimerSnapshot {
+export interface TimerClockSnapshot {
   nowMs: number;
-  dateKey: string;
-  minutesOfDay: number;
+  dateKey: string; // YYYY-MM-DD in configured timezone (default Asia/Dhaka)
   secondsOfDay: number;
-  status: TimerStatus;
+  minutesOfDay: number;
+  secondsUntilMidnight: number;
   schedule: DailySchedule;
-  currentBlock: ResolvedBlock | null;
-  currentCycle: SubCycle | null;
-  currentSegmentSubject: SubjectCode | null;
-  nextBlock: ResolvedBlock | null;
-  nextBlockDateKey: string;
-  secondsUntilNextBlock: number;
-  blockRemainingSeconds: number;
-  blockElapsedSeconds: number;
-  blockProgress: number; // 0..1
-  cycleRemainingSeconds: number;
+}
+
+export interface RhythmCycleState {
+  round: number; // 1-indexed 50/10 round within the continuous block
+  kind: 'focus' | 'break';
   cycleElapsedSeconds: number;
+  cycleRemainingSeconds: number;
+  cycleDurationSeconds: number;
   cycleProgress: number; // 0..1
-  sleepCountdownSeconds: number;
-  isNextDayWake: boolean;
 }
 
 /* ============================================================
- * Persistent Entities (Designed 1:1 with Appwrite Collections)
+ * Persistent Entities (Mapped 1:1 with Appwrite TablesDB)
  * ============================================================ */
 
 export interface AppSettings {
@@ -170,8 +135,8 @@ export interface AppSettings {
   chimeStyle: ChimeStyle;
   soundVolume: number; // 0..1
   notificationsEnabled: boolean;
-  examRecoveryStartMinutes: number; // e.g., 900 (15:00)
-  examRecoveryDurationMinutes: number; // 240, 270, or 300
+  examRecoveryDurationMinutes: number; // 240, 270, or 300 (4–5h per PDF)
+  examRecoveryStartMinutes: number; // retained for Appwrite schema compatibility
   autoCheckIn: boolean;
   wakeLockEnabled: boolean;
   updatedAt: string;
@@ -181,7 +146,7 @@ export interface StudySessionRecord {
   id: string;
   userId?: string;
   dateKey: string; // YYYY-MM-DD
-  blockId: BlockTemplate['id'];
+  blockId: BlockId;
   subject: SubjectCode;
   plannedMinutes: number;
   focusedSeconds: number;

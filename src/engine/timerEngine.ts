@@ -8,21 +8,18 @@ import {
   THEORY_EXAMS,
 } from '../data/studyPlan';
 import type {
-  ActiveTimerSnapshot,
-  BlockTemplate,
   DailySchedule,
   ExamOffsetMap,
-  ResolvedBlock,
+  RhythmCycleState,
   RoutinePhase,
-  SubCycle,
-  SubjectCode,
-  TimerStatus,
+  SubjectBlock,
+  TimerClockSnapshot,
 } from '../types';
 
 export const DHAKA_OFFSET_MINUTES = 360; // UTC+6, Bangladesh observes no DST
 
 /**
- * Returns YYYY-MM-DD and secondsOfDay for a timestamp in Asia/Dhaka (or local browser timezone).
+ * Returns YYYY-MM-DD and secondsOfDay for a timestamp in Asia/Dhaka (or local timezone).
  */
 export function getClockParts(
   nowMs: number,
@@ -84,217 +81,82 @@ export function addDaysToDateKey(dateKey: string, days: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-export function getSegmentSubjectAtOffset(
-  block: BlockTemplate,
-  offsetMinutes: number
-): SubjectCode {
-  for (const seg of block.segments) {
-    if (offsetMinutes >= seg.offsetMinutes && offsetMinutes < seg.offsetMinutes + seg.durationMinutes) {
-      return seg.subject;
-    }
-  }
-  return block.primarySubject;
-}
-
-/**
- * Builds deterministic wall-clock anchored 50m study / 10m break sub-cycles for a block.
- * - Focus cycles are 50m, breaks are 10m (or a shorter final sprint if <= 50m remains).
- * - Recall blocks are a single continuous 30m recall session.
- * - Exam blocks are a single continuous exam window.
- */
-export function buildSubCycles(block: BlockTemplate): SubCycle[] {
-  const duration = block.endMinutes - block.startMinutes;
-
-  if (block.id === 'recall') {
-    return [
-      {
-        index: 1,
-        kind: 'recall',
-        startMinutes: block.startMinutes,
-        endMinutes: block.endMinutes,
-        durationMinutes: duration,
-        subject: 'RECALL',
-        labelEn: 'Active Recall (No Looking)',
-        labelBn: 'না দেখে সূত্র ও ভুল রিভিশন',
-      },
-    ];
-  }
-
-  if (block.id === 'exam') {
-    return [
-      {
-        index: 1,
-        kind: 'exam',
-        startMinutes: block.startMinutes,
-        endMinutes: block.endMinutes,
-        durationMinutes: duration,
-        subject: block.primarySubject,
-        labelEn: 'Theory Exam Window',
-        labelBn: 'থিওরি পরীক্ষার সময়',
-      },
-    ];
-  }
-
-  if (!block.hasPomodoroCycles) {
-    return [
-      {
-        index: 1,
-        kind: 'focus',
-        startMinutes: block.startMinutes,
-        endMinutes: block.endMinutes,
-        durationMinutes: duration,
-        subject: block.primarySubject,
-        labelEn: block.labelEn,
-        labelBn: block.labelBn,
-      },
-    ];
-  }
-
-  const cycles: SubCycle[] = [];
-  let cursor = 0;
-  let focusNum = 1;
-
-  while (cursor < duration) {
-    const remaining = duration - cursor;
-    const focusLen = Math.min(50, remaining);
-    const subject = getSegmentSubjectAtOffset(block, cursor);
-    cycles.push({
-      index: focusNum,
-      kind: 'focus',
-      startMinutes: block.startMinutes + cursor,
-      endMinutes: block.startMinutes + cursor + focusLen,
-      durationMinutes: focusLen,
-      subject,
-      labelEn: focusLen === 50 ? `Focus Round ${focusNum}` : `Final Sprint (${focusLen}m)`,
-      labelBn: focusLen === 50 ? `ফোকাস রাউন্ড ${focusNum}` : `শেষ স্প্রিন্ট (${focusLen} মি)`,
-    });
-    cursor += focusLen;
-
-    if (cursor < duration) {
-      const breakLen = Math.min(10, duration - cursor);
-      const nextSubj = getSegmentSubjectAtOffset(block, cursor + breakLen);
-      cycles.push({
-        index: focusNum,
-        kind: 'break',
-        startMinutes: block.startMinutes + cursor,
-        endMinutes: block.startMinutes + cursor + breakLen,
-        durationMinutes: breakLen,
-        subject: nextSubj,
-        labelEn: `Break · Phone Away (${breakLen}m)`,
-        labelBn: `বিরতি · ফোন দূরে (${breakLen} মি)`,
-      });
-      cursor += breakLen;
-    }
-
-    focusNum += 1;
-  }
-
-  return cycles;
-}
-
-export function resolveBlock(dateKey: string, template: BlockTemplate): ResolvedBlock {
-  const cycles = buildSubCycles(template);
-  const totalFocusMinutes = cycles
-    .filter((c) => c.kind === 'focus' || c.kind === 'recall')
-    .reduce((acc, c) => acc + c.durationMinutes, 0);
-  return {
-    ...template,
-    dateKey,
-    cycles,
-    totalFocusMinutes,
-    totalMinutes: template.endMinutes - template.startMinutes,
-  };
-}
-
 export function findPhaseForDate(dateKey: string): RoutinePhase | undefined {
   return ROUTINE_PHASES.find((p) => dateKey >= p.startDate && dateKey <= p.endDate);
 }
 
 /**
- * Generates the exact fixed daily schedule for any YYYY-MM-DD date.
+ * Resolves the exact dynamic schedule for a specific YYYY-MM-DD date from the PDF.
+ * - Each assigned subject produces ONE complete continuous timer block for its full daily hours.
+ * - Never invents or redistributes study hours on unscheduled days.
  */
 export function resolveDailySchedule(
   dateKey: string,
   options?: {
     examOffsets?: ExamOffsetMap;
-    defaultRecoveryStartMinutes?: number;
     defaultRecoveryDurationMinutes?: number;
   }
 ): DailySchedule {
+  // 1. Theory Exam Days (Jan 4, 10, 14, 18, 25)
   const theoryExam = THEORY_EXAMS.find((e) => e.date === dateKey);
   if (theoryExam) {
     const customOffset = options?.examOffsets?.[dateKey];
-    const recStart =
-      customOffset?.recoveryStartMinutes ?? options?.defaultRecoveryStartMinutes ?? 900; // 15:00
-    const recDuration =
-      customOffset?.recoveryDurationMinutes ?? options?.defaultRecoveryDurationMinutes ?? 270; // 4.5h
+    const recMinutes =
+      customOffset?.recoveryDurationMinutes ?? options?.defaultRecoveryDurationMinutes ?? 270; // 4.5h (middle of 4–5h PDF rule)
+    const recHours = Number((recMinutes / 60).toFixed(1));
 
-    const blocks: ResolvedBlock[] = [
-      resolveBlock(dateKey, {
+    const blocks: SubjectBlock[] = [
+      {
         id: 'exam',
+        kind: 'exam',
+        dateKey,
+        order: 1,
+        subject: theoryExam.subjectCode,
         labelEn: `${theoryExam.titleEn} · Exam`,
         labelBn: `${theoryExam.titleBn} · পরীক্ষা`,
-        startMinutes: theoryExam.startMinutes,
-        endMinutes: theoryExam.endMinutes,
-        primarySubject: theoryExam.subjectCode,
-        hasPomodoroCycles: false,
-        segments: [
-          {
-            subject: theoryExam.subjectCode,
-            offsetMinutes: 0,
-            durationMinutes: theoryExam.endMinutes - theoryExam.startMinutes,
-          },
-        ],
-      }),
+        durationHours: (theoryExam.endMinutes - theoryExam.startMinutes) / 60,
+        durationMinutes: theoryExam.endMinutes - theoryExam.startMinutes,
+        durationSeconds: (theoryExam.endMinutes - theoryExam.startMinutes) * 60,
+        examTimeEn: theoryExam.timeEn,
+        examTimeBn: theoryExam.timeBn,
+        examStartMinutes: theoryExam.startMinutes,
+        examEndMinutes: theoryExam.endMinutes,
+      },
     ];
 
-    const allocations = [];
-    let totalPlannedHours = 0;
+    const allocations: DailySchedule['allocations'] = [];
+    let totalPlannedMinutes = 0;
 
     if (theoryExam.nextStudySubject) {
       const nextSubj = theoryExam.nextStudySubject;
       const nextMeta = SUBJECTS[nextSubj];
-      blocks.push(
-        resolveBlock(dateKey, {
-          id: 'recovery',
-          labelEn: `Post-Exam Next Subject · ${nextMeta.shortEn}`,
-          labelBn: `পরীক্ষার পর পরের বিষয় · ${nextMeta.shortBn}`,
-          startMinutes: recStart,
-          endMinutes: Math.min(1320, recStart + recDuration),
-          primarySubject: nextSubj,
-          hasPomodoroCycles: true,
-          segments: [
-            {
-              subject: nextSubj,
-              offsetMinutes: 0,
-              durationMinutes: Math.min(1320, recStart + recDuration) - recStart,
-            },
-          ],
-        })
-      );
-      const hrs = (Math.min(1320, recStart + recDuration) - recStart) / 60;
-      allocations.push({ subject: nextSubj, hours: Number(hrs.toFixed(1)) });
-      totalPlannedHours = Number(hrs.toFixed(1));
+      blocks.push({
+        id: 'recovery',
+        kind: 'study',
+        dateKey,
+        order: 2,
+        subject: nextSubj,
+        labelEn: `After Exam · ${nextMeta.nameEn}`,
+        labelBn: `পরীক্ষার পর · ${nextMeta.nameBn}`,
+        durationHours: recHours,
+        durationMinutes: recMinutes,
+        durationSeconds: recMinutes * 60,
+      });
+      allocations.push({
+        subject: nextSubj,
+        hours: recHours,
+        role: 'recovery',
+        labelEn: 'Post-Exam Study (4–5h)',
+        labelBn: 'পরীক্ষার পর পড়া (৪–৫ ঘণ্টা)',
+      });
+      totalPlannedMinutes = recMinutes;
     }
-
-    blocks.push(
-      resolveBlock(dateKey, {
-        id: 'recall',
-        labelEn: 'Light Recall · Mistakes & Key Formulas',
-        labelBn: 'হালকা রিভিশন · সূত্র ও ভুল মনে করা',
-        startMinutes: 1290,
-        endMinutes: 1320,
-        primarySubject: 'RECALL',
-        hasPomodoroCycles: false,
-        segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-      })
-    );
 
     const overlapNote =
       dateKey === '2027-01-10' || dateKey === '2027-01-14'
         ? {
-            en: 'Exam day rule applies: rest after exam, then 4–5h on the next subject. Full 10h phase begins tomorrow.',
-            bn: 'পরীক্ষার দিনের নিয়ম প্রযোজ্য: পরীক্ষার পর বিশ্রাম, তারপর পরের বিষয় ৪–৫ ঘণ্টা। পূর্ণ ১০ ঘণ্টার রুটিন কাল থেকে শুরু।',
+            en: 'Exam day rule from PDF applies: rest after exam, then one continuous 4–5h block on the next subject.',
+            bn: 'PDF-এর পরীক্ষার দিনের নিয়ম: পরীক্ষার পর বিশ্রাম, তারপর পরের বিষয়ে একটানা ৪–৫ ঘণ্টা।',
           }
         : undefined;
 
@@ -305,311 +167,170 @@ export function resolveDailySchedule(
       phase: findPhaseForDate(dateKey),
       allocations,
       blocks,
-      totalPlannedHours,
-      sleepStartMinutes: PLAN_META.sleepStartMinutes,
+      totalPlannedHours: Number((totalPlannedMinutes / 60).toFixed(1)),
+      totalPlannedMinutes,
       notesEn:
         overlapNote?.en ??
         (theoryExam.nextStudySubject
-          ? `Rest after exam, then ${totalPlannedHours}h on ${SUBJECTS[theoryExam.nextStudySubject].nameEn}.`
-          : 'Final theory exam complete! Take proper rest before practical labs.'),
+          ? `Rest after exam, then ${recHours}h continuous study on ${SUBJECTS[theoryExam.nextStudySubject].nameEn}.`
+          : 'Final theory exam! No further theory study blocks scheduled.'),
       notesBn:
         overlapNote?.bn ??
         (theoryExam.nextStudySubject
-          ? `পরীক্ষার পর বিশ্রাম, তারপর ${SUBJECTS[theoryExam.nextStudySubject].nameBn} ${totalPlannedHours} ঘণ্টা।`
-          : 'সব থিওরি পরীক্ষা শেষ! ব্যবহারিক পরীক্ষার আগে পর্যাপ্ত বিশ্রাম নাও।'),
+          ? `পরীক্ষার পর বিশ্রাম, তারপর ${SUBJECTS[theoryExam.nextStudySubject].nameBn} একটানা ${recHours} ঘণ্টা।`
+          : 'শেষ থিওরি পরীক্ষা! এরপর আর কোনো থিওরি ব্লক নেই।'),
     };
   }
 
+  // 2. Practical & Oral Exam Days (Group C) — exact dates from PDF, no invented study hours
   const practicalExam = PRACTICAL_EXAMS.find((e) => e.date === dateKey);
   if (practicalExam) {
-    const blocks: ResolvedBlock[] = [
-      resolveBlock(dateKey, {
-        id: 'morning',
-        labelEn: `${practicalExam.titleEn} Prep`,
-        labelBn: `${practicalExam.titleBn} প্রস্তুতি`,
-        startMinutes: 540, // 09:00
-        endMinutes: 720, // 12:00
-        primarySubject: practicalExam.subjectCode,
-        hasPomodoroCycles: true,
-        segments: [
-          {
-            subject: practicalExam.subjectCode,
-            offsetMinutes: 0,
-            durationMinutes: 180,
-          },
-        ],
-      }),
-      resolveBlock(dateKey, {
-        id: 'exam',
-        labelEn: `${practicalExam.titleEn} (Group C)`,
-        labelBn: `${practicalExam.titleBn} (গ্রুপ C)`,
-        startMinutes: practicalExam.startMinutes,
-        endMinutes: practicalExam.endMinutes,
-        primarySubject: practicalExam.subjectCode,
-        hasPomodoroCycles: false,
-        segments: [
-          {
-            subject: practicalExam.subjectCode,
-            offsetMinutes: 0,
-            durationMinutes: practicalExam.endMinutes - practicalExam.startMinutes,
-          },
-        ],
-      }),
-    ];
-
+    const durMin = practicalExam.endMinutes - practicalExam.startMinutes;
     return {
       dateKey,
       kind: 'practical',
       exam: practicalExam,
-      allocations: [{ subject: practicalExam.subjectCode, hours: 3 }],
-      blocks,
-      totalPlannedHours: 3,
-      sleepStartMinutes: PLAN_META.sleepStartMinutes,
+      allocations: [],
+      blocks: [
+        {
+          id: 'exam',
+          kind: 'exam',
+          dateKey,
+          order: 1,
+          subject: practicalExam.subjectCode,
+          labelEn: `${practicalExam.titleEn} (Group C)`,
+          labelBn: `${practicalExam.titleBn} (গ্রুপ C)`,
+          durationHours: Number((durMin / 60).toFixed(1)),
+          durationMinutes: durMin,
+          durationSeconds: durMin * 60,
+          examTimeEn: practicalExam.timeEn,
+          examTimeBn: practicalExam.timeBn,
+          examStartMinutes: practicalExam.startMinutes,
+          examEndMinutes: practicalExam.endMinutes,
+        },
+      ],
+      totalPlannedHours: 0,
+      totalPlannedMinutes: 0,
       notesEn: PLAN_META.noticeWarningEn,
       notesBn: PLAN_META.noticeWarningBn,
     };
   }
 
+  // 3. Core Study Days — exact PDF day-by-day allocation, ONE continuous block per subject
   const phase = findPhaseForDate(dateKey);
   if (phase) {
     const citTopic = CIT_DAILY_TOPICS[dateKey];
-    const blocks = phase.blocks.map((b) => resolveBlock(dateKey, b));
+    const blocks: SubjectBlock[] = phase.allocations.map((alloc, idx) => {
+      const minutes = Math.round(alloc.hours * 60);
+      return {
+        id: alloc.role,
+        kind: 'study',
+        dateKey,
+        order: idx + 1,
+        subject: alloc.subject,
+        labelEn: alloc.labelEn,
+        labelBn: alloc.labelBn,
+        durationHours: alloc.hours,
+        durationMinutes: minutes,
+        durationSeconds: minutes * 60,
+        topicFocusEn: alloc.subject === 'CIT' ? citTopic?.en : undefined,
+        topicFocusBn: alloc.subject === 'CIT' ? citTopic?.bn : undefined,
+      };
+    });
+
+    const totalPlannedMinutes = blocks.reduce((sum, b) => sum + b.durationMinutes, 0);
     return {
       dateKey,
       kind: 'study',
       phase,
       allocations: phase.allocations,
       blocks,
-      totalPlannedHours: phase.allocations.reduce((sum, a) => sum + a.hours, 0),
-      sleepStartMinutes: PLAN_META.sleepStartMinutes,
+      totalPlannedHours: Number((totalPlannedMinutes / 60).toFixed(1)),
+      totalPlannedMinutes,
       dailyTopicFocusEn: citTopic?.en,
       dailyTopicFocusBn: citTopic?.bn,
     };
   }
 
-  // Outside core theory dates (before Dec 30 or between practicals): offer a practical/general fixed template
+  // 4. Unscheduled dates (before Dec 30 or between practical exams) — DO NOT invent hours
   const nextExam = ALL_EXAMS.find((e) => e.date > dateKey);
-  const focusSubj: SubjectCode = nextExam?.subjectCode ?? 'CIT';
-  const fallbackBlocks: BlockTemplate[] =
-    dateKey < PLAN_META.planStartDate
-      ? ROUTINE_PHASES[0].blocks
-      : [
-          {
-            id: 'morning',
-            labelEn: 'Lab / Viva Prep · Core',
-            labelBn: 'ল্যাব / মৌখিক প্রস্তুতি',
-            startMinutes: 540, // 09:00
-            endMinutes: 720, // 12:00
-            primarySubject: focusSubj,
-            hasPomodoroCycles: true,
-            segments: [{ subject: focusSubj, offsetMinutes: 0, durationMinutes: 180 }],
-          },
-          {
-            id: 'afternoon',
-            labelEn: 'Practice & Lab Reports',
-            labelBn: 'অনুশীলন ও ল্যাব রিপোর্ট',
-            startMinutes: 870, // 14:30
-            endMinutes: 1020, // 17:00
-            primarySubject: focusSubj,
-            hasPomodoroCycles: true,
-            segments: [{ subject: focusSubj, offsetMinutes: 0, durationMinutes: 150 }],
-          },
-          {
-            id: 'recall',
-            labelEn: 'Active Recall · Viva Questions',
-            labelBn: 'না দেখে সূত্র ও মৌখিক রিভিশন',
-            startMinutes: 1290,
-            endMinutes: 1320,
-            primarySubject: 'RECALL',
-            hasPomodoroCycles: false,
-            segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-          },
-        ];
-
-  const isBeforePlan = dateKey < PLAN_META.planStartDate;
   return {
     dateKey,
-    kind: isBeforePlan ? 'study' : 'buffer',
-    phase: isBeforePlan ? ROUTINE_PHASES[0] : undefined,
-    allocations: isBeforePlan
-      ? ROUTINE_PHASES[0].allocations
-      : [{ subject: focusSubj, hours: 5.5 }],
-    blocks: fallbackBlocks.map((b) => resolveBlock(dateKey, b)),
-    totalPlannedHours: isBeforePlan ? 10 : 5.5,
-    sleepStartMinutes: PLAN_META.sleepStartMinutes,
-    notesEn: isBeforePlan
-      ? 'Pre-plan preview using Phase 1 (Chemistry Sprint) fixed blocks.'
-      : nextExam
-        ? `Practical/Viva phase: preparing for ${nextExam.titleEn} (${nextExam.date}).`
-        : 'All scheduled exams completed. Great work!',
-    notesBn: isBeforePlan
-      ? 'রুটিন শুরুর আগে ১ম পর্বের (রসায়ন) ফিক্সড ব্লক দেখানো হচ্ছে।'
-      : nextExam
-        ? `ব্যবহারিক/মৌখিক পর্ব: পরবর্তী পরীক্ষা ${nextExam.titleBn} (${nextExam.date})।`
-        : 'সব নির্ধারিত পরীক্ষা সম্পন্ন হয়েছে!',
+    kind: 'unscheduled',
+    allocations: [],
+    blocks: [],
+    totalPlannedHours: 0,
+    totalPlannedMinutes: 0,
+    notesEn:
+      dateKey < PLAN_META.planStartDate
+        ? 'No study blocks assigned for this date. The PDF schedule starts on Dec 30, 2026.'
+        : nextExam
+          ? `No daily study hours assigned in the PDF for this date. Next exam: ${nextExam.titleEn} (${nextExam.date}).`
+          : 'All scheduled exams in the PDF have passed.',
+    notesBn:
+      dateKey < PLAN_META.planStartDate
+        ? 'এই তারিখে কোনো পড়ার ব্লক নির্ধারিত নেই। PDF রুটিন শুরু ৩০ ডিসেম্বর, ২০২৬ থেকে।'
+        : nextExam
+          ? `PDF-এ এই তারিখের জন্য কোনো নির্দিষ্ট ঘণ্টা বরাদ্দ নেই। পরবর্তী পরীক্ষা: ${nextExam.titleBn} (${nextExam.date})।`
+          : 'PDF-এ থাকা সব পরীক্ষা সম্পন্ন হয়েছে।',
   };
 }
 
 /**
- * Pure computation of the complete wall-clock Fixed Timer snapshot at `nowMs`.
+ * Computes the live date-synchronized clock snapshot in Asia/Dhaka (or local timezone).
  */
-export function computeTimerSnapshot(
+export function computeClockSnapshot(
   nowMs: number,
   options: {
     timezoneLock: 'Asia/Dhaka' | 'local';
     examOffsets?: ExamOffsetMap;
-    defaultRecoveryStartMinutes?: number;
     defaultRecoveryDurationMinutes?: number;
   }
-): ActiveTimerSnapshot {
+): TimerClockSnapshot {
   const { dateKey, secondsOfDay, minutesOfDay } = getClockParts(nowMs, options.timezoneLock);
   const schedule = resolveDailySchedule(dateKey, options);
-
-  // Locate active block
-  let currentBlock: ResolvedBlock | null = null;
-  for (const block of schedule.blocks) {
-    const startSec = block.startMinutes * 60;
-    const endSec = block.endMinutes * 60;
-    if (secondsOfDay >= startSec && secondsOfDay < endSec) {
-      currentBlock = block;
-      break;
-    }
-  }
-
-  let status: TimerStatus = 'gap';
-  let currentCycle: SubCycle | null = null;
-  let currentSegmentSubject: SubjectCode | null = null;
-  let blockRemainingSeconds = 0;
-  let blockElapsedSeconds = 0;
-  let blockProgress = 0;
-  let cycleRemainingSeconds = 0;
-  let cycleElapsedSeconds = 0;
-  let cycleProgress = 0;
-
-  if (currentBlock) {
-    const blockStartSec = currentBlock.startMinutes * 60;
-    const blockEndSec = currentBlock.endMinutes * 60;
-    const blockTotalSec = Math.max(1, blockEndSec - blockStartSec);
-
-    blockElapsedSeconds = secondsOfDay - blockStartSec;
-    blockRemainingSeconds = blockEndSec - secondsOfDay;
-    blockProgress = Math.min(1, Math.max(0, blockElapsedSeconds / blockTotalSec));
-
-    for (const cycle of currentBlock.cycles) {
-      const cStart = cycle.startMinutes * 60;
-      const cEnd = cycle.endMinutes * 60;
-      if (secondsOfDay >= cStart && secondsOfDay < cEnd) {
-        currentCycle = cycle;
-        cycleElapsedSeconds = secondsOfDay - cStart;
-        cycleRemainingSeconds = cEnd - secondsOfDay;
-        cycleProgress = Math.min(1, Math.max(0, cycleElapsedSeconds / Math.max(1, cEnd - cStart)));
-        break;
-      }
-    }
-
-    if (currentBlock.id === 'recall') {
-      status = 'recall';
-    } else if (currentBlock.id === 'exam') {
-      status = 'exam';
-    } else if (currentCycle?.kind === 'break') {
-      status = 'break';
-    } else {
-      status = 'focus';
-    }
-
-    const offsetMin = (secondsOfDay - blockStartSec) / 60;
-    currentSegmentSubject = getSegmentSubjectAtOffset(currentBlock, offsetMin);
-  } else {
-    // Sleep window: 23:00 (1380) to 06:00 (360) next morning
-    if (minutesOfDay >= schedule.sleepStartMinutes || minutesOfDay < 360) {
-      status = 'sleep';
-    } else {
-      status = 'gap';
-    }
-  }
-
-  // Locate next block (today or tomorrow)
-  let nextBlock: ResolvedBlock | null = null;
-  let nextBlockDateKey = dateKey;
-  let secondsUntilNextBlock = 0;
-
-  for (const block of schedule.blocks) {
-    if (block.startMinutes * 60 > secondsOfDay) {
-      nextBlock = block;
-      secondsUntilNextBlock = block.startMinutes * 60 - secondsOfDay;
-      break;
-    }
-  }
-
-  if (!nextBlock) {
-    const tomorrowKey = addDaysToDateKey(dateKey, 1);
-    const tomorrowSchedule = resolveDailySchedule(tomorrowKey, options);
-    if (tomorrowSchedule.blocks.length > 0) {
-      nextBlock = tomorrowSchedule.blocks[0];
-      nextBlockDateKey = tomorrowKey;
-      secondsUntilNextBlock = 86400 - secondsOfDay + nextBlock.startMinutes * 60;
-    }
-  }
-
-  // Sleep countdown (to 23:00 tonight, or to 07:00 wake if sleeping)
-  const sleepSec = schedule.sleepStartMinutes * 60;
-  let sleepCountdownSeconds = 0;
-  let isNextDayWake = false;
-  if (status === 'sleep') {
-    isNextDayWake = true;
-    const wakeSec = PLAN_META.morningStartMinutes * 60;
-    sleepCountdownSeconds =
-      secondsOfDay >= sleepSec ? 86400 - secondsOfDay + wakeSec : wakeSec - secondsOfDay;
-  } else {
-    sleepCountdownSeconds = Math.max(0, sleepSec - secondsOfDay);
-  }
-
+  const secondsUntilMidnight = Math.max(0, 86400 - secondsOfDay);
   return {
     nowMs,
     dateKey,
-    minutesOfDay,
     secondsOfDay,
-    status,
+    minutesOfDay,
+    secondsUntilMidnight,
     schedule,
-    currentBlock,
-    currentCycle,
-    currentSegmentSubject,
-    nextBlock,
-    nextBlockDateKey,
-    secondsUntilNextBlock,
-    blockRemainingSeconds,
-    blockElapsedSeconds,
-    blockProgress,
-    cycleRemainingSeconds,
-    cycleElapsedSeconds,
-    cycleProgress,
-    sleepCountdownSeconds,
-    isNextDayWake,
   };
 }
 
 /**
- * Counts only focus/recall seconds elapsed so far inside a block (excluding 10m breaks).
+ * Optional 50m focus / 10m break rhythm indicator computed from cumulative elapsed focus seconds
+ * inside ONE continuous subject block (does NOT split the block!).
  */
-export function getBlockElapsedFocusSeconds(
-  block: ResolvedBlock,
-  secondsOfDay: number
-): number {
-  let elapsed = 0;
-  for (const c of block.cycles) {
-    if (c.kind === 'break') continue;
-    const startSec = c.startMinutes * 60;
-    const endSec = c.endMinutes * 60;
-    if (secondsOfDay >= endSec) {
-      elapsed += endSec - startSec;
-    } else if (secondsOfDay > startSec) {
-      elapsed += secondsOfDay - startSec;
-      break;
-    } else {
-      break;
-    }
+export function getRhythmCycleState(focusedSeconds: number): RhythmCycleState {
+  const cycleSec = 3600; // 50m focus + 10m break
+  const focusSec = 3000; // 50m
+  const safe = Math.max(0, Math.floor(focusedSeconds));
+  const round = Math.floor(safe / cycleSec) + 1;
+  const inCycle = safe % cycleSec;
+
+  if (inCycle < focusSec) {
+    return {
+      round,
+      kind: 'focus',
+      cycleElapsedSeconds: inCycle,
+      cycleRemainingSeconds: focusSec - inCycle,
+      cycleDurationSeconds: focusSec,
+      cycleProgress: inCycle / focusSec,
+    };
   }
-  return Math.max(0, Math.floor(elapsed));
+  const breakElapsed = inCycle - focusSec;
+  const breakDur = cycleSec - focusSec;
+  return {
+    round,
+    kind: 'break',
+    cycleElapsedSeconds: breakElapsed,
+    cycleRemainingSeconds: breakDur - breakElapsed,
+    cycleDurationSeconds: breakDur,
+    cycleProgress: breakElapsed / breakDur,
+  };
 }
 
 /**

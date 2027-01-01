@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SUBJECTS } from '../data/studyPlan';
-import { computeTimerSnapshot, getBlockElapsedFocusSeconds } from '../engine/timerEngine';
+import { computeClockSnapshot, getRhythmCycleState } from '../engine/timerEngine';
 import { dataAdapter } from '../services/storage';
 import {
   getCurrentCloudUser,
@@ -15,16 +15,18 @@ import {
   type CloudUser,
 } from '../services/storage/appwriteSync';
 import type {
-  ActiveTimerSnapshot,
   AppSettings,
   BackupPayload,
   ExamOffsetMap,
+  RhythmCycleState,
   StudySessionRecord,
+  SubjectBlock,
   SubjectCode,
+  TimerClockSnapshot,
   ViewRoute,
 } from '../types';
 import { playChime, showBrowserNotification } from '../utils/audio';
-import { formatHMS, formatMS } from '../utils/format';
+import { formatHMS } from '../utils/format';
 
 const VALID_ROUTES: ViewRoute[] = ['timer', 'schedule', 'exams', 'analytics', 'settings'];
 
@@ -34,6 +36,13 @@ function parseHashRoute(): ViewRoute {
     return hash as ViewRoute;
   }
   return 'timer';
+}
+
+function makeId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 interface AppContextValue {
@@ -46,20 +55,30 @@ interface AppContextValue {
   settings: AppSettings;
   updateSettings: (patch: Partial<AppSettings>) => void;
 
-  // Clock & Preview Simulator
-  snapshot: ActiveTimerSnapshot;
+  // Date-synchronized Asia/Dhaka Clock & Schedule
+  snapshot: TimerClockSnapshot;
   isPreviewMode: boolean;
-  previewEpochOffsetMs: number | null;
   setPreviewDateTime: (epochMs: number) => void;
   exitPreviewMode: () => void;
 
-  // Sessions & Check-In Tracking
+  // Dynamic Continuous Per-Subject Blocks
+  todayStudyBlocks: SubjectBlock[];
+  selectedBlock: SubjectBlock | null;
+  selectBlock: (blockId: SubjectBlock['id']) => void;
+  getSessionForBlock: (dateKey: string, block: SubjectBlock) => StudySessionRecord | null;
+  selectedSession: StudySessionRecord | null;
+  selectedElapsedSeconds: number;
+  selectedRemainingSeconds: number;
+  selectedProgress: number; // 0..1
+  selectedRhythm: RhythmCycleState;
+
+  // Sessions & Timer Controls
   sessions: StudySessionRecord[];
-  activeSession: StudySessionRecord | null;
-  checkInCurrentBlock: () => void;
-  pauseActiveSession: (reason?: string) => void;
-  resumeActiveSession: () => void;
-  completeActiveSession: () => void;
+  runningSession: StudySessionRecord | null;
+  startBlock: (block: SubjectBlock) => void;
+  pauseBlock: (block?: SubjectBlock) => void;
+  completeBlock: (block: SubjectBlock) => void;
+  resetBlockProgress: (block: SubjectBlock) => void;
   addManualSession: (entry: {
     dateKey: string;
     subject: SubjectCode;
@@ -68,7 +87,7 @@ interface AppContextValue {
   }) => void;
   deleteSession: (id: string) => void;
 
-  // Exam Day Recovery Offsets
+  // Exam Day Recovery Duration Overrides (4–5h per PDF)
   examOffsets: ExamOffsetMap;
   setExamDayOffset: (dateKey: string, startMinutes: number, durationMinutes: number) => void;
 
@@ -93,13 +112,6 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function makeId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
-  }
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [route, setRoute] = useState<ViewRoute>(() => parseHashRoute());
   const [zenMode, setZenMode] = useState(false);
@@ -107,6 +119,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [settings, setSettings] = useState<AppSettings>(() => dataAdapter.getSettings());
   const [sessions, setSessions] = useState<StudySessionRecord[]>(() => dataAdapter.getSessions());
   const [examOffsets, setExamOffsets] = useState<ExamOffsetMap>(() => dataAdapter.getExamOffsets());
+  const [selectedBlockId, setSelectedBlockId] = useState<SubjectBlock['id'] | null>(null);
 
   // Cloud Sync & Auth State
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
@@ -120,13 +133,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const cloudUserRef = useRef<CloudUser | null>(null);
   cloudUserRef.current = cloudUser;
 
-  // Preview time offset (ms relative to real Date.now() when active)
+  // Optional Date/Time Preview Simulator (does NOT write to live session logs)
   const [previewBase, setPreviewBase] = useState<{ startRealMs: number; startSimMs: number } | null>(
     null
   );
   const [realNowMs, setRealNowMs] = useState<number>(() => Date.now());
 
-  // 1-second aligned wall-clock tick
+  // 1-second aligned tick
   useEffect(() => {
     let timeoutId: number;
     const scheduleTick = () => {
@@ -141,7 +154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  // Hash router listener
+  // Hash router
   useEffect(() => {
     const onHashChange = () => setRoute(parseHashRoute());
     window.addEventListener('hashchange', onHashChange);
@@ -156,7 +169,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Apply theme & lang classes on <html>
+  // Theme & lang classes
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === 'dark') {
@@ -178,116 +191,151 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const snapshot = useMemo(
     () =>
-      computeTimerSnapshot(effectiveNowMs, {
+      computeClockSnapshot(effectiveNowMs, {
         timezoneLock: settings.timezoneLock,
         examOffsets,
-        defaultRecoveryStartMinutes: settings.examRecoveryStartMinutes,
         defaultRecoveryDurationMinutes: settings.examRecoveryDurationMinutes,
       }),
-    [
-      effectiveNowMs,
-      settings.timezoneLock,
-      settings.examRecoveryStartMinutes,
-      settings.examRecoveryDurationMinutes,
-      examOffsets,
-    ]
+    [effectiveNowMs, settings.timezoneLock, examOffsets, settings.examRecoveryDurationMinutes]
+  );
+
+  // Today's dynamic continuous study blocks (ONLY today's!)
+  const todayStudyBlocks = useMemo(
+    () => snapshot.schedule.blocks.filter((b) => b.kind === 'study'),
+    [snapshot.schedule.blocks]
+  );
+
+  // Auto-select appropriate block when date rolls over at midnight Asia/Dhaka
+  const prevDateKeyRef = useRef<string>(snapshot.dateKey);
+  useEffect(() => {
+    if (prevDateKeyRef.current !== snapshot.dateKey) {
+      prevDateKeyRef.current = snapshot.dateKey;
+      setSelectedBlockId(null);
+    }
+  }, [snapshot.dateKey]);
+
+  const selectedBlock = useMemo<SubjectBlock | null>(() => {
+    if (todayStudyBlocks.length === 0) return null;
+    if (selectedBlockId) {
+      const match = todayStudyBlocks.find((b) => b.id === selectedBlockId);
+      if (match) return match;
+    }
+    // Prefer a currently running block on today's date, otherwise first incomplete block, else first block
+    const running = todayStudyBlocks.find((b) =>
+      sessions.some(
+        (s) =>
+          s.dateKey === snapshot.dateKey &&
+          s.blockId === b.id &&
+          s.subject === b.subject &&
+          s.status === 'active'
+      )
+    );
+    if (running) return running;
+    const incomplete = todayStudyBlocks.find(
+      (b) =>
+        !sessions.some(
+          (s) =>
+            s.dateKey === snapshot.dateKey &&
+            s.blockId === b.id &&
+            s.subject === b.subject &&
+            s.completed
+        )
+    );
+    return incomplete ?? todayStudyBlocks[0];
+  }, [todayStudyBlocks, selectedBlockId, sessions, snapshot.dateKey]);
+
+  const getSessionForBlock = useCallback(
+    (dateKey: string, block: SubjectBlock): StudySessionRecord | null => {
+      // Find the matching dynamic block session for this exact dateKey + blockId + subject
+      const exact = sessions.find(
+        (s) =>
+          s.dateKey === dateKey &&
+          s.blockId === block.id &&
+          s.subject === block.subject &&
+          !s.id.startsWith('manual_')
+      );
+      return exact ?? null;
+    },
+    [sessions]
+  );
+
+  // Sum all logged seconds for a block (including any manual offline entries for the same date & subject!)
+  const getTotalLoggedSecondsForBlock = useCallback(
+    (dateKey: string, block: SubjectBlock): number => {
+      const primarySession = getSessionForBlock(dateKey, block);
+      const manualSec = sessions
+        .filter(
+          (s) =>
+            s.id.startsWith('manual_') &&
+            s.dateKey === dateKey &&
+            s.subject === block.subject
+        )
+        .reduce((acc, s) => acc + s.focusedSeconds, 0);
+      return (primarySession?.focusedSeconds ?? 0) + manualSec;
+    },
+    [sessions, getSessionForBlock]
+  );
+
+  const selectedSession = useMemo(
+    () => (selectedBlock ? getSessionForBlock(snapshot.dateKey, selectedBlock) : null),
+    [selectedBlock, snapshot.dateKey, getSessionForBlock]
+  );
+
+  const selectedElapsedSeconds = useMemo(
+    () => (selectedBlock ? getTotalLoggedSecondsForBlock(snapshot.dateKey, selectedBlock) : 0),
+    [selectedBlock, snapshot.dateKey, getTotalLoggedSecondsForBlock]
+  );
+
+  const selectedRemainingSeconds = useMemo(() => {
+    if (!selectedBlock) return 0;
+    return Math.max(0, selectedBlock.durationSeconds - selectedElapsedSeconds);
+  }, [selectedBlock, selectedElapsedSeconds]);
+
+  const selectedProgress = useMemo(() => {
+    if (!selectedBlock || selectedBlock.durationSeconds <= 0) return 0;
+    return Math.min(1, Math.max(0, selectedElapsedSeconds / selectedBlock.durationSeconds));
+  }, [selectedBlock, selectedElapsedSeconds]);
+
+  const selectedRhythm = useMemo(
+    () => getRhythmCycleState(selectedElapsedSeconds),
+    [selectedElapsedSeconds]
+  );
+
+  const runningSession = useMemo(
+    () => sessions.find((s) => s.status === 'active' && !s.id.startsWith('manual_')) ?? null,
+    [sessions]
   );
 
   // Dynamic browser tab title
   useEffect(() => {
     const isBn = settings.language === 'bn';
-    if (snapshot.status === 'focus' || snapshot.status === 'recall') {
-      const subj = snapshot.currentSegmentSubject ?? 'RECALL';
-      const label = isBn ? SUBJECTS[subj].shortBn : SUBJECTS[subj].shortEn;
-      document.title = `${formatMS(snapshot.cycleRemainingSeconds, settings.numerals)} · ${label} — Fixed Timer`;
-    } else if (snapshot.status === 'break') {
-      document.title = `${formatMS(snapshot.cycleRemainingSeconds, settings.numerals)} · ${isBn ? 'বিরতি' : 'Break'} — Fixed Timer`;
-    } else if (snapshot.status === 'exam') {
-      document.title = `${formatHMS(snapshot.blockRemainingSeconds, settings.numerals)} · ${isBn ? 'পরীক্ষা' : 'Exam'} — Fixed Timer`;
-    } else if (snapshot.nextBlock && snapshot.status === 'gap') {
-      document.title = `${formatHMS(snapshot.secondsUntilNextBlock, settings.numerals)} → ${isBn ? 'পরবর্তী ব্লক' : 'Next'} — Fixed Timer`;
+    if (selectedBlock) {
+      const label = isBn ? SUBJECTS[selectedBlock.subject].shortBn : selectedBlock.subject;
+      document.title = `${formatHMS(selectedRemainingSeconds, settings.numerals)} · ${label} — Daily Study Timer`;
+    } else if (snapshot.schedule.exam) {
+      document.title = `${isBn ? snapshot.schedule.exam.titleBn : snapshot.schedule.exam.titleEn} — Daily Study Timer`;
     } else {
-      document.title = isBn ? 'PSTU CSE রুটিন — ফিক্সড টাইমার' : 'PSTU CSE Routine — Fixed Timer';
+      document.title = isBn ? 'PSTU CSE · দৈনিক পড়ার টাইমার' : 'PSTU CSE · Daily Study Timer';
     }
-  }, [snapshot, settings.language, settings.numerals]);
+  }, [selectedBlock, selectedRemainingSeconds, snapshot.schedule.exam, settings.language, settings.numerals]);
 
-  // Chime & notification on state transitions (LIVE clock only)
-  const prevTransitionRef = useRef<{ status: string; cycleKey: string } | null>(null);
-  useEffect(() => {
-    if (previewBase) {
-      prevTransitionRef.current = null;
-      return;
-    }
-    const cycleKey = `${snapshot.dateKey}_${snapshot.currentBlock?.id ?? 'none'}_${snapshot.currentCycle?.kind ?? 'none'}_${snapshot.currentCycle?.index ?? 0}`;
-    const prev = prevTransitionRef.current;
-    prevTransitionRef.current = { status: snapshot.status, cycleKey };
-
-    if (!prev || (prev.status === snapshot.status && prev.cycleKey === cycleKey)) {
-      return;
-    }
-
-    if (settings.soundEnabled) {
-      playChime(settings.chimeStyle, settings.soundVolume);
-    }
-
-    if (settings.notificationsEnabled) {
-      const isBn = settings.language === 'bn';
-      if (snapshot.status === 'focus' && snapshot.currentSegmentSubject) {
-        const name = isBn
-          ? SUBJECTS[snapshot.currentSegmentSubject].nameBn
-          : SUBJECTS[snapshot.currentSegmentSubject].nameEn;
-        showBrowserNotification(
-          isBn ? 'ফোকাস ব্লক শুরু হয়েছে' : 'Focus Block Started',
-          isBn ? `${name} — ফোন দূরে রাখো, ৫০ মিনিট মন দাও।` : `${name} — Keep phone away, 50m focus.`
-        );
-      } else if (snapshot.status === 'break') {
-        showBrowserNotification(
-          isBn ? '১০ মিনিট বিরতি' : '10-Minute Break',
-          isBn ? 'চোখ বিশ্রাম দাও, পানি খাও।' : 'Stretch, hydrate, rest your eyes.'
-        );
-      } else if (snapshot.status === 'recall') {
-        showBrowserNotification(
-          isBn ? 'রিভিশন সময় (৯:৩০–১০:০০)' : 'Active Recall Time (9:30–10:00 PM)',
-          isBn ? 'না দেখে সূত্র ও ভুলগুলো মনে করো।' : 'Recall formulas & mistakes without looking.'
-        );
-      } else if (snapshot.status === 'sleep') {
-        showBrowserNotification(
-          isBn ? 'ঘুমের সময় (১১:০০)' : 'Sleep Time (11:00 PM)',
-          isBn ? 'অন্তত ৭ ঘণ্টা ঘুমাও।' : 'Target at least 7 hours of sleep.'
-        );
-      }
-    }
-  }, [snapshot, previewBase, settings]);
-
-  // Screen Wake Lock while in Zen mode or actively checked in
-  const activeSession = useMemo(() => {
-    if (!snapshot.currentBlock) return null;
-    return (
-      sessions.find(
-        (s) =>
-          s.dateKey === snapshot.dateKey &&
-          s.blockId === snapshot.currentBlock?.id &&
-          s.status !== 'completed'
-      ) ?? null
-    );
-  }, [sessions, snapshot.dateKey, snapshot.currentBlock]);
-
+  // Keep Screen Wake Lock while Zen Mode or actively studying
   useEffect(() => {
     if (!settings.wakeLockEnabled && !zenMode) return;
     if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
     let sentinel: WakeLockSentinel | null = null;
     let cancelled = false;
-    const shouldLock = zenMode || activeSession?.status === 'active';
-    if (!shouldLock) return;
+    if (!zenMode && !runningSession) return;
 
-    (navigator as Navigator & { wakeLock: { request: (t: 'screen') => Promise<WakeLockSentinel> } }).wakeLock
+    (
+      navigator as Navigator & {
+        wakeLock: { request: (t: 'screen') => Promise<WakeLockSentinel> };
+      }
+    ).wakeLock
       .request('screen')
       .then((s) => {
-        if (cancelled) {
-          s.release().catch(() => {});
-        } else {
-          sentinel = s;
-        }
+        if (cancelled) s.release().catch(() => {});
+        else sentinel = s;
       })
       .catch(() => {});
 
@@ -295,69 +343,97 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cancelled = true;
       sentinel?.release().catch(() => {});
     };
-  }, [settings.wakeLockEnabled, zenMode, activeSession?.status]);
+  }, [settings.wakeLockEnabled, zenMode, runningSession]);
 
-  // Track real elapsed seconds for an active checked-in session (LIVE mode only)
+  // Live 1-second timer tick for the currently running continuous subject block
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
-  const activeSessionRef = useRef(activeSession);
-  activeSessionRef.current = activeSession;
+  const runningRef = useRef(runningSession);
+  runningRef.current = runningSession;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
 
   useEffect(() => {
-    if (previewBase) return;
+    if (previewBase) return; // Don't tick live sessions during date preview
     const id = window.setInterval(() => {
-      const current = activeSessionRef.current;
-      const snap = snapshotRef.current;
+      const current = runningRef.current;
       if (!current) return;
 
-      // Auto-complete session if wall clock moved past the block
-      if (!snap.currentBlock || snap.currentBlock.id !== current.blockId || snap.dateKey !== current.dateKey) {
-        const updated: StudySessionRecord = {
+      // Auto-pause if real Asia/Dhaka date rolled over past the session's date!
+      if (current.dateKey !== snapshotRef.current.dateKey) {
+        const paused: StudySessionRecord = {
           ...current,
-          status: 'completed',
-          completed: true,
+          status: 'paused',
           lastUpdatedAt: new Date().toISOString(),
         };
-        const nextList = sessionsRef.current.map((s) => (s.id === current.id ? updated : s));
+        const nextList = sessionsRef.current.map((s) => (s.id === current.id ? paused : s));
         setSessions(nextList);
         dataAdapter.saveSessions(nextList);
+        if (cloudUserRef.current) {
+          pushSession(cloudUserRef.current.id, paused).catch(() => {});
+        }
         return;
       }
 
-      if (snap.status === 'break') return; // Breaks are expected rest, don't penalize
+      const nextFocused = current.focusedSeconds + 1;
+      const targetSec = current.plannedMinutes * 60;
+      const reachedEnd = nextFocused >= targetSec;
 
       const updated: StudySessionRecord = {
         ...current,
-        focusedSeconds:
-          current.status === 'active' ? current.focusedSeconds + 1 : current.focusedSeconds,
-        missedSeconds:
-          current.status === 'paused' ? current.missedSeconds + 1 : current.missedSeconds,
-        subject: snap.currentSegmentSubject ?? current.subject,
-        cyclesCompleted: Math.floor(
-          (current.status === 'active' ? current.focusedSeconds + 1 : current.focusedSeconds) /
-            3000
-        ),
+        focusedSeconds: reachedEnd ? targetSec : nextFocused,
+        cyclesCompleted: Math.floor((reachedEnd ? targetSec : nextFocused) / 3000),
+        completed: reachedEnd,
+        status: reachedEnd ? 'completed' : 'active',
         lastUpdatedAt: new Date().toISOString(),
       };
+
+      // Chime & optional notification on 50m/10m rhythm mark or full block completion
+      const st = settingsRef.current;
+      if (reachedEnd) {
+        if (st.soundEnabled) playChime(st.chimeStyle, st.soundVolume);
+        if (st.notificationsEnabled) {
+          showBrowserNotification(
+            st.language === 'bn' ? 'ব্লক সম্পন্ন হয়েছে!' : 'Subject Block Complete!',
+            `${st.language === 'bn' ? SUBJECTS[current.subject].nameBn : SUBJECTS[current.subject].nameEn} — ${current.plannedMinutes}m`
+          );
+        }
+      } else {
+        const prevPhase = getRhythmCycleState(current.focusedSeconds).kind;
+        const nextPhase = getRhythmCycleState(nextFocused).kind;
+        if (prevPhase !== nextPhase) {
+          if (st.soundEnabled) playChime(st.chimeStyle, st.soundVolume);
+          if (st.notificationsEnabled) {
+            showBrowserNotification(
+              nextPhase === 'break'
+                ? st.language === 'bn'
+                  ? '১০ মিনিট বিরতি (৫০/১০)'
+                  : '10-Minute Break (50/10)'
+                : st.language === 'bn'
+                  ? 'আবার ফোকাস শুরু'
+                  : 'Back to Focus',
+              SUBJECTS[current.subject].nameEn
+            );
+          }
+        }
+      }
+
       const nextList = sessionsRef.current.map((s) => (s.id === current.id ? updated : s));
       setSessions(nextList);
-      // Persist every 10 seconds to reduce localStorage thrashing
-      if ((updated.focusedSeconds + updated.missedSeconds) % 10 === 0) {
+
+      if (reachedEnd || nextFocused % 10 === 0) {
         dataAdapter.saveSessions(nextList);
       }
-      // Mirror to Appwrite every 30 seconds when signed in
-      if (
-        cloudUserRef.current &&
-        (updated.focusedSeconds + updated.missedSeconds) % 30 === 0
-      ) {
+      if (cloudUserRef.current && (reachedEnd || nextFocused % 30 === 0)) {
         pushSession(cloudUserRef.current.id, updated).catch(() => {});
       }
     }, 1000);
     return () => window.clearInterval(id);
   }, [previewBase]);
 
+  // Appwrite full sync
   const runFullSync = useCallback(async (user: CloudUser) => {
     setCloudSyncState('syncing');
     setCloudError(null);
@@ -379,7 +455,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Restore existing Appwrite session silently (guarded by session hint to avoid guest 401 noise)
+  // Silent session restore guarded by hint flag (zero guest 401 noise)
   useEffect(() => {
     let active = true;
     getCurrentCloudUser().then((user) => {
@@ -392,7 +468,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [runFullSync]);
 
-  // Auto-sync when browser reconnects online
+  // Auto-sync on reconnect
   useEffect(() => {
     const onOnline = () => {
       if (cloudUserRef.current) {
@@ -437,7 +513,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openAuthModal = useCallback(() => setAuthModalOpen(true), []);
   const closeAuthModal = useCallback(() => setAuthModalOpen(false), []);
 
-  // Actions
+  // Settings
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
       const next: AppSettings = {
@@ -453,118 +529,168 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  const checkInCurrentBlock = useCallback(() => {
-    if (previewBase) return; // Don't write fake sessions while previewing time
-    const block = snapshot.currentBlock;
-    if (!block) return;
-    if (snapshot.status === 'exam') return;
+  const selectBlock = useCallback((blockId: SubjectBlock['id']) => {
+    setSelectedBlockId(blockId);
+  }, []);
 
-    const existing = sessions.find(
-      (s) => s.dateKey === snapshot.dateKey && s.blockId === block.id
-    );
-    if (existing) {
-      const updated: StudySessionRecord = {
-        ...existing,
-        status: 'active',
-        completed: false,
-        lastUpdatedAt: new Date().toISOString(),
-      };
-      const next = sessions.map((s) => (s.id === existing.id ? updated : s));
-      setSessions(next);
-      dataAdapter.saveSessions(next);
-      if (cloudUserRef.current) {
-        pushSession(cloudUserRef.current.id, updated).catch(() => {});
+  // Start / Resume a continuous dynamic subject block (auto-pauses any other active block!)
+  const startBlock = useCallback(
+    (block: SubjectBlock) => {
+      if (previewBase) return; // Don't write fake sessions while previewing dates
+      if (block.kind !== 'study') return;
+
+      setSelectedBlockId(block.id);
+      const nowIso = new Date().toISOString();
+
+      // Pause any other active session
+      const pausedOthers: StudySessionRecord[] = [];
+      let nextList = sessions.map((s) => {
+        const isSameBlock =
+          s.dateKey === block.dateKey &&
+          s.blockId === block.id &&
+          s.subject === block.subject &&
+          !s.id.startsWith('manual_');
+        if (s.status === 'active' && !isSameBlock && !s.id.startsWith('manual_')) {
+          const paused: StudySessionRecord = {
+            ...s,
+            status: 'paused',
+            lastUpdatedAt: nowIso,
+          };
+          pausedOthers.push(paused);
+          return paused;
+        }
+        return s;
+      });
+
+      const existing = nextList.find(
+        (s) =>
+          s.dateKey === block.dateKey &&
+          s.blockId === block.id &&
+          s.subject === block.subject &&
+          !s.id.startsWith('manual_')
+      );
+
+      let target: StudySessionRecord;
+      if (existing) {
+        target = {
+          ...existing,
+          plannedMinutes: block.durationMinutes,
+          status: 'active',
+          completed: false,
+          lastUpdatedAt: nowIso,
+        };
+        nextList = nextList.map((s) => (s.id === existing.id ? target : s));
+      } else {
+        target = {
+          id: makeId('blk'),
+          dateKey: block.dateKey,
+          blockId: block.id,
+          subject: block.subject,
+          plannedMinutes: block.durationMinutes,
+          focusedSeconds: 0,
+          missedSeconds: 0,
+          cyclesCompleted: 0,
+          checkedInAt: nowIso,
+          lastUpdatedAt: nowIso,
+          completed: false,
+          status: 'active',
+          syncStatus: 'local',
+        };
+        nextList = [target, ...nextList];
       }
-      return;
-    }
 
-    // Calculate missed focus seconds (excluding scheduled 10m breaks) if checking in late
-    const lateFocusSec = getBlockElapsedFocusSeconds(block, snapshot.secondsOfDay);
-    const record: StudySessionRecord = {
-      id: makeId('sess'),
-      dateKey: snapshot.dateKey,
-      blockId: block.id,
-      subject: snapshot.currentSegmentSubject ?? block.primarySubject,
-      plannedMinutes: block.totalFocusMinutes,
-      focusedSeconds: 0,
-      missedSeconds: Math.min(lateFocusSec, block.totalFocusMinutes * 60),
-      cyclesCompleted: 0,
-      checkedInAt: new Date().toISOString(),
-      lastUpdatedAt: new Date().toISOString(),
-      completed: false,
-      status: 'active',
-      syncStatus: 'local',
-    };
-    const next = [record, ...sessions];
-    setSessions(next);
-    dataAdapter.saveSessions(next);
-    if (cloudUserRef.current) {
-      pushSession(cloudUserRef.current.id, record).catch(() => {});
-    }
-  }, [previewBase, snapshot, sessions]);
+      setSessions(nextList);
+      dataAdapter.saveSessions(nextList);
+      if (cloudUserRef.current) {
+        const uid = cloudUserRef.current.id;
+        pushSession(uid, target).catch(() => {});
+        pausedOthers.forEach((p) => pushSession(uid, p).catch(() => {}));
+      }
+    },
+    [previewBase, sessions]
+  );
 
-  // Optional auto-check-in when a block begins
-  useEffect(() => {
-    if (!settings.autoCheckIn || previewBase) return;
-    if (!snapshot.currentBlock || (snapshot.status !== 'focus' && snapshot.status !== 'recall')) return;
-    const exists = sessions.some(
-      (s) => s.dateKey === snapshot.dateKey && s.blockId === snapshot.currentBlock?.id
-    );
-    if (!exists) {
-      checkInCurrentBlock();
-    }
-  }, [settings.autoCheckIn, previewBase, snapshot.currentBlock, snapshot.status, snapshot.dateKey, sessions, checkInCurrentBlock]);
-
-  const pauseActiveSession = useCallback(
-    (reason?: string) => {
-      if (!activeSession) return;
+  const pauseBlock = useCallback(
+    (block?: SubjectBlock) => {
+      const target = block
+        ? getSessionForBlock(block.dateKey, block)
+        : runningSession ?? selectedSession;
+      if (!target || target.status !== 'active') return;
       const updated: StudySessionRecord = {
-        ...activeSession,
+        ...target,
         status: 'paused',
-        pauseReason: reason,
         lastUpdatedAt: new Date().toISOString(),
       };
-      const next = sessions.map((s) => (s.id === activeSession.id ? updated : s));
+      const next = sessions.map((s) => (s.id === target.id ? updated : s));
       setSessions(next);
       dataAdapter.saveSessions(next);
       if (cloudUserRef.current) {
         pushSession(cloudUserRef.current.id, updated).catch(() => {});
       }
     },
-    [activeSession, sessions]
+    [getSessionForBlock, runningSession, selectedSession, sessions]
   );
 
-  const resumeActiveSession = useCallback(() => {
-    if (!activeSession) return;
-    const updated: StudySessionRecord = {
-      ...activeSession,
-      status: 'active',
-      pauseReason: undefined,
-      lastUpdatedAt: new Date().toISOString(),
-    };
-    const next = sessions.map((s) => (s.id === activeSession.id ? updated : s));
-    setSessions(next);
-    dataAdapter.saveSessions(next);
-    if (cloudUserRef.current) {
-      pushSession(cloudUserRef.current.id, updated).catch(() => {});
-    }
-  }, [activeSession, sessions]);
+  const completeBlock = useCallback(
+    (block: SubjectBlock) => {
+      if (previewBase) return;
+      const nowIso = new Date().toISOString();
+      const existing = getSessionForBlock(block.dateKey, block);
+      let updated: StudySessionRecord;
+      let next: StudySessionRecord[];
+      if (existing) {
+        updated = {
+          ...existing,
+          plannedMinutes: block.durationMinutes,
+          focusedSeconds: Math.max(existing.focusedSeconds, block.durationSeconds),
+          cyclesCompleted: Math.floor(
+            Math.max(existing.focusedSeconds, block.durationSeconds) / 3000
+          ),
+          status: 'completed',
+          completed: true,
+          lastUpdatedAt: nowIso,
+        };
+        next = sessions.map((s) => (s.id === existing.id ? updated : s));
+      } else {
+        updated = {
+          id: makeId('blk'),
+          dateKey: block.dateKey,
+          blockId: block.id,
+          subject: block.subject,
+          plannedMinutes: block.durationMinutes,
+          focusedSeconds: block.durationSeconds,
+          missedSeconds: 0,
+          cyclesCompleted: Math.floor(block.durationSeconds / 3000),
+          checkedInAt: nowIso,
+          lastUpdatedAt: nowIso,
+          completed: true,
+          status: 'completed',
+          syncStatus: 'local',
+        };
+        next = [updated, ...sessions];
+      }
+      setSessions(next);
+      dataAdapter.saveSessions(next);
+      if (cloudUserRef.current) {
+        pushSession(cloudUserRef.current.id, updated).catch(() => {});
+      }
+    },
+    [previewBase, getSessionForBlock, sessions]
+  );
 
-  const completeActiveSession = useCallback(() => {
-    if (!activeSession) return;
-    const updated: StudySessionRecord = {
-      ...activeSession,
-      status: 'completed',
-      completed: true,
-      lastUpdatedAt: new Date().toISOString(),
-    };
-    const next = sessions.map((s) => (s.id === activeSession.id ? updated : s));
-    setSessions(next);
-    dataAdapter.saveSessions(next);
-    if (cloudUserRef.current) {
-      pushSession(cloudUserRef.current.id, updated).catch(() => {});
-    }
-  }, [activeSession, sessions]);
+  const resetBlockProgress = useCallback(
+    (block: SubjectBlock) => {
+      const existing = getSessionForBlock(block.dateKey, block);
+      if (!existing) return;
+      const next = sessions.filter((s) => s.id !== existing.id);
+      setSessions(next);
+      dataAdapter.saveSessions(next);
+      if (cloudUserRef.current) {
+        removeSession(cloudUserRef.current.id, existing.id).catch(() => {});
+      }
+    },
+    [getSessionForBlock, sessions]
+  );
 
   const addManualSession = useCallback(
     (entry: {
@@ -665,15 +791,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateSettings,
     snapshot,
     isPreviewMode: Boolean(previewBase),
-    previewEpochOffsetMs: previewBase ? previewBase.startSimMs : null,
     setPreviewDateTime,
     exitPreviewMode,
+    todayStudyBlocks,
+    selectedBlock,
+    selectBlock,
+    getSessionForBlock,
+    selectedSession,
+    selectedElapsedSeconds,
+    selectedRemainingSeconds,
+    selectedProgress,
+    selectedRhythm,
     sessions,
-    activeSession,
-    checkInCurrentBlock,
-    pauseActiveSession,
-    resumeActiveSession,
-    completeActiveSession,
+    runningSession,
+    startBlock,
+    pauseBlock,
+    completeBlock,
+    resetBlockProgress,
     addManualSession,
     deleteSession,
     examOffsets,

@@ -1,124 +1,142 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildSubCycles,
-  computeTimerSnapshot,
+  computeClockSnapshot,
+  getRhythmCycleState,
   resolveDailySchedule,
   toEpochMs,
 } from './timerEngine';
-import { ROUTINE_PHASES } from '../data/studyPlan';
 
-describe('study plan hour integrity', () => {
-  it('allocates exactly 10 hours across every routine phase', () => {
-    for (const phase of ROUTINE_PHASES) {
-      const allocSum = phase.allocations.reduce((sum, a) => sum + a.hours, 0);
-      expect(allocSum).toBe(10);
-
-      const segmentMinutesBySubject: Record<string, number> = {};
-      for (const block of phase.blocks) {
-        if (block.id === 'recall') continue;
-        const blockDuration = block.endMinutes - block.startMinutes;
-        const segTotal = block.segments.reduce((s, seg) => s + seg.durationMinutes, 0);
-        expect(segTotal).toBe(blockDuration);
-
-        for (const seg of block.segments) {
-          segmentMinutesBySubject[seg.subject] =
-            (segmentMinutesBySubject[seg.subject] ?? 0) + seg.durationMinutes;
-        }
-      }
-
-      for (const alloc of phase.allocations) {
-        expect(segmentMinutesBySubject[alloc.subject]).toBe(alloc.hours * 60);
-      }
+describe('dynamic day-by-day continuous subject blocks (PDF truth)', () => {
+  it('Dec 30 – Jan 3: exactly 2 continuous blocks (CHE 7h, CIT 3h)', () => {
+    for (const d of ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']) {
+      const sched = resolveDailySchedule(d);
+      expect(sched.kind).toBe('study');
+      expect(sched.totalPlannedHours).toBe(10);
+      expect(sched.blocks.map((b) => ({ s: b.subject, h: b.durationHours }))).toEqual([
+        { s: 'CHE', h: 7 },
+        { s: 'CIT', h: 3 },
+      ]);
+      expect(sched.blocks[0].durationMinutes).toBe(420);
+      expect(sched.blocks[1].durationMinutes).toBe(180);
     }
   });
-});
 
-describe('buildSubCycles', () => {
-  it('builds 3x (50m + 10m) for morning 07:00-10:00 block', () => {
-    const morning = ROUTINE_PHASES[0].blocks[0];
-    const cycles = buildSubCycles(morning);
-    expect(cycles).toHaveLength(6);
-    expect(cycles.map((c) => c.durationMinutes)).toEqual([50, 10, 50, 10, 50, 10]);
-    expect(cycles.map((c) => c.kind)).toEqual([
-      'focus',
-      'break',
-      'focus',
-      'break',
-      'focus',
-      'break',
-    ]);
-    expect(cycles[0].startMinutes).toBe(420);
-    expect(cycles[5].endMinutes).toBe(600);
+  it('Jan 5 – Jan 9: exactly 3 continuous blocks (EEE 6h, MAT 2.5h, CIT 1.5h)', () => {
+    for (const d of ['2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09']) {
+      const sched = resolveDailySchedule(d);
+      expect(sched.kind).toBe('study');
+      expect(sched.totalPlannedHours).toBe(10);
+      expect(sched.blocks.map((b) => ({ s: b.subject, h: b.durationHours }))).toEqual([
+        { s: 'EEE', h: 6 },
+        { s: 'MAT', h: 2.5 },
+        { s: 'CIT', h: 1.5 },
+      ]);
+    }
   });
 
-  it('builds 50+10+50+10+30 for 2.5h midday block', () => {
-    const midday = ROUTINE_PHASES[0].blocks[1];
-    const cycles = buildSubCycles(midday);
-    expect(cycles).toHaveLength(5);
-    expect(cycles.map((c) => c.durationMinutes)).toEqual([50, 10, 50, 10, 30]);
-    expect(cycles[4].kind).toBe('focus');
+  it('Jan 11 – Jan 13: exactly 3 continuous blocks (PHY 6h, MAT 3h, CIT 1h)', () => {
+    for (const d of ['2027-01-11', '2027-01-12', '2027-01-13']) {
+      const sched = resolveDailySchedule(d);
+      expect(sched.kind).toBe('study');
+      expect(sched.totalPlannedHours).toBe(10);
+      expect(sched.blocks.map((b) => ({ s: b.subject, h: b.durationHours }))).toEqual([
+        { s: 'PHY', h: 6 },
+        { s: 'MAT', h: 3 },
+        { s: 'CIT', h: 1 },
+      ]);
+    }
   });
 
-  it('builds single 30m recall cycle without break for 21:30-22:00', () => {
-    const recall = ROUTINE_PHASES[0].blocks[4];
-    const cycles = buildSubCycles(recall);
-    expect(cycles).toHaveLength(1);
-    expect(cycles[0].kind).toBe('recall');
-    expect(cycles[0].durationMinutes).toBe(30);
-  });
-});
-
-describe('computeTimerSnapshot', () => {
-  it('identifies active focus round during morning block on Jan 1, 2027', () => {
-    const now = toEpochMs('2027-01-01', 420 + 25, 'Asia/Dhaka'); // 07:25
-    const snap = computeTimerSnapshot(now, { timezoneLock: 'Asia/Dhaka' });
-    expect(snap.dateKey).toBe('2027-01-01');
-    expect(snap.status).toBe('focus');
-    expect(snap.currentBlock?.id).toBe('morning');
-    expect(snap.currentSegmentSubject).toBe('CHE');
-    expect(snap.currentCycle?.kind).toBe('focus');
-    expect(snap.cycleRemainingSeconds).toBe(25 * 60);
+  it('Jan 15 – Jan 17: exactly 2 continuous blocks (MAT 8h, CIT 2h)', () => {
+    for (const d of ['2027-01-15', '2027-01-16', '2027-01-17']) {
+      const sched = resolveDailySchedule(d);
+      expect(sched.kind).toBe('study');
+      expect(sched.totalPlannedHours).toBe(10);
+      expect(sched.blocks.map((b) => ({ s: b.subject, h: b.durationHours }))).toEqual([
+        { s: 'MAT', h: 8 },
+        { s: 'CIT', h: 2 },
+      ]);
+    }
   });
 
-  it('identifies 10-minute break inside morning block at 07:53 AM', () => {
-    const now = toEpochMs('2027-01-01', 420 + 53, 'Asia/Dhaka');
-    const snap = computeTimerSnapshot(now, { timezoneLock: 'Asia/Dhaka' });
-    expect(snap.status).toBe('break');
-    expect(snap.currentCycle?.kind).toBe('break');
-    expect(snap.cycleRemainingSeconds).toBe(7 * 60);
+  it('Jan 19 – Jan 24: exactly 1 continuous block (CIT 10h) with exact daily topic', () => {
+    for (const d of ['2027-01-19', '2027-01-20', '2027-01-21', '2027-01-22', '2027-01-23', '2027-01-24']) {
+      const sched = resolveDailySchedule(d);
+      expect(sched.kind).toBe('study');
+      expect(sched.totalPlannedHours).toBe(10);
+      expect(sched.blocks).toHaveLength(1);
+      expect(sched.blocks[0].subject).toBe('CIT');
+      expect(sched.blocks[0].durationHours).toBe(10);
+      expect(sched.dailyTopicFocusEn).toBeTruthy();
+    }
+    expect(resolveDailySchedule('2027-01-20').dailyTopicFocusEn).toBe('Array');
+    expect(resolveDailySchedule('2027-01-21').dailyTopicFocusEn).toBe('String');
   });
 
-  it('identifies gap before 19:00 block at 18:32:45 on Jan 1, 2027', () => {
-    const now = toEpochMs('2027-01-01', 18 * 60 + 32.75, 'Asia/Dhaka');
-    const snap = computeTimerSnapshot(now, { timezoneLock: 'Asia/Dhaka' });
-    expect(snap.status).toBe('gap');
-    expect(snap.nextBlock?.id).toBe('evening');
-    expect(snap.nextBlock?.primarySubject).toBe('CIT');
-    expect(snap.secondsUntilNextBlock).toBe(27 * 60 + 15);
-  });
+  it('Exam days (Jan 4, 10, 14, 18, 25): exact exam + single 4–5h next-subject block', () => {
+    const cases = [
+      { d: '2027-01-04', exam: 'CHE', next: 'EEE' },
+      { d: '2027-01-10', exam: 'EEE', next: 'PHY' },
+      { d: '2027-01-14', exam: 'PHY', next: 'MAT' },
+      { d: '2027-01-18', exam: 'MAT', next: 'CIT' },
+    ];
+    for (const c of cases) {
+      const sched = resolveDailySchedule(c.d);
+      expect(sched.kind).toBe('exam');
+      expect(sched.blocks).toHaveLength(2);
+      expect(sched.blocks[0]).toMatchObject({ kind: 'exam', subject: c.exam });
+      expect(sched.blocks[1]).toMatchObject({ kind: 'study', subject: c.next, durationHours: 4.5 });
+    }
 
-  it('handles Exam Day mode cleanly on Jan 4, Jan 10, Jan 14, Jan 18, Jan 25', () => {
-    const jan4 = resolveDailySchedule('2027-01-04');
-    expect(jan4.kind).toBe('exam');
-    expect(jan4.exam?.subjectCode).toBe('CHE');
-    expect(jan4.blocks.some((b) => b.id === 'recovery' && b.primarySubject === 'EEE')).toBe(true);
+    // Custom 5h override works cleanly
+    const jan4Custom = resolveDailySchedule('2027-01-04', {
+      examOffsets: { '2027-01-04': { recoveryStartMinutes: 900, recoveryDurationMinutes: 300 } },
+    });
+    expect(jan4Custom.blocks[1].durationHours).toBe(5);
 
-    const jan10 = resolveDailySchedule('2027-01-10');
-    expect(jan10.kind).toBe('exam');
-    expect(jan10.exam?.subjectCode).toBe('EEE');
-    expect(jan10.blocks.some((b) => b.id === 'recovery' && b.primarySubject === 'PHY')).toBe(true);
-
+    // Final theory exam Jan 25 has no invented next subject
     const jan25 = resolveDailySchedule('2027-01-25');
     expect(jan25.kind).toBe('exam');
-    expect(jan25.exam?.subjectCode).toBe('CIT');
-    expect(jan25.blocks.some((b) => b.id === 'recovery')).toBe(false);
+    expect(jan25.blocks).toHaveLength(1);
+    expect(jan25.blocks[0]).toMatchObject({ kind: 'exam', subject: 'CIT' });
   });
 
-  it('identifies sleep window after 23:00 and wake countdown to 07:00', () => {
-    const now = toEpochMs('2027-01-01', 23 * 60 + 30, 'Asia/Dhaka'); // 23:30
-    const snap = computeTimerSnapshot(now, { timezoneLock: 'Asia/Dhaka' });
-    expect(snap.status).toBe('sleep');
-    expect(snap.isNextDayWake).toBe(true);
-    expect(snap.sleepCountdownSeconds).toBe(7.5 * 3600);
+  it('Unscheduled days invent zero study hours', () => {
+    const before = resolveDailySchedule('2026-12-29');
+    expect(before.kind).toBe('unscheduled');
+    expect(before.blocks).toHaveLength(0);
+    expect(before.totalPlannedHours).toBe(0);
+
+    const between = resolveDailySchedule('2027-01-28');
+    expect(between.kind).toBe('unscheduled');
+    expect(between.blocks).toHaveLength(0);
+    expect(between.totalPlannedHours).toBe(0);
+
+    // Practical day has ONLY the exam block, zero invented study hours
+    const prac = resolveDailySchedule('2027-01-27');
+    expect(prac.kind).toBe('practical');
+    expect(prac.blocks).toHaveLength(1);
+    expect(prac.totalPlannedHours).toBe(0);
+  });
+
+  it('Asia/Dhaka midnight rollover switches schedules automatically', () => {
+    const justBeforeMidnight = toEpochMs('2027-01-03', 23 * 60 + 59, 'Asia/Dhaka');
+    const snapA = computeClockSnapshot(justBeforeMidnight, { timezoneLock: 'Asia/Dhaka' });
+    expect(snapA.dateKey).toBe('2027-01-03');
+    expect(snapA.schedule.blocks.map((b) => b.subject)).toEqual(['CHE', 'CIT']);
+
+    const justAfterMidnight = toEpochMs('2027-01-04', 1, 'Asia/Dhaka');
+    const snapB = computeClockSnapshot(justAfterMidnight, { timezoneLock: 'Asia/Dhaka' });
+    expect(snapB.dateKey).toBe('2027-01-04');
+    expect(snapB.schedule.kind).toBe('exam');
+    expect(snapB.schedule.blocks.map((b) => b.subject)).toEqual(['CHE', 'EEE']);
+  });
+});
+
+describe('getRhythmCycleState', () => {
+  it('tracks optional 50/10 rhythm inside a continuous block without splitting it', () => {
+    expect(getRhythmCycleState(0)).toMatchObject({ round: 1, kind: 'focus', cycleRemainingSeconds: 3000 });
+    expect(getRhythmCycleState(3100)).toMatchObject({ round: 1, kind: 'break', cycleRemainingSeconds: 500 });
+    expect(getRhythmCycleState(3600)).toMatchObject({ round: 2, kind: 'focus', cycleRemainingSeconds: 3000 });
   });
 });

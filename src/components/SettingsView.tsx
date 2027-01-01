@@ -17,7 +17,6 @@ import { toEpochMs } from '../engine/timerEngine';
 import { APPWRITE_CONFIG } from '../services/storage';
 import type { BackupPayload, ChimeStyle } from '../types';
 import { playChime, requestNotificationPermission } from '../utils/audio';
-import { formatClock12 } from '../utils/format';
 
 const PREVIEW_PRESETS: Array<{
   labelEn: string;
@@ -25,14 +24,14 @@ const PREVIEW_PRESETS: Array<{
   dateKey: string;
   minutes: number;
 }> = [
-  { labelEn: 'Jan 1 · 07:15 AM (Focus)', labelBn: '১ জানু · সকাল ৭:১৫ (ফোকাস)', dateKey: '2027-01-01', minutes: 435 },
-  { labelEn: 'Jan 1 · 07:53 AM (Break)', labelBn: '১ জানু · সকাল ৭:৫৩ (বিরতি)', dateKey: '2027-01-01', minutes: 473 },
-  { labelEn: 'Jan 1 · 06:32 PM (Gap)', labelBn: '১ জানু · সন্ধ্যা ৬:৩২ (গ্যাপ)', dateKey: '2027-01-01', minutes: 1112 },
-  { labelEn: 'Jan 1 · 09:35 PM (Recall)', labelBn: '১ জানু · রাত ৯:৩৫ (রিকল)', dateKey: '2027-01-01', minutes: 1295 },
-  { labelEn: 'Jan 1 · 11:30 PM (Sleep)', labelBn: '১ জানু · রাত ১১:৩০ (ঘুম)', dateKey: '2027-01-01', minutes: 1410 },
-  { labelEn: 'Jan 4 · 10:30 AM (CHE Exam)', labelBn: '৪ জানু · সকাল ১০:৩০ (রসায়ন পরীক্ষা)', dateKey: '2027-01-04', minutes: 630 },
-  { labelEn: 'Jan 4 · 03:20 PM (Post-Exam)', labelBn: '৪ জানু · ৩:২০ (পরীক্ষার পর EEE)', dateKey: '2027-01-04', minutes: 920 },
-  { labelEn: 'Jan 19 · 08:10 AM (CIT 10h Day)', labelBn: '১৯ জানু · সকাল ৮:১০ (CIT ১০ ঘ)', dateKey: '2027-01-19', minutes: 490 },
+  { labelEn: 'Jan 1 · CHE 7h + CIT 3h', labelBn: '১ জানু · রসায়ন ৭ ঘ + CIT ৩ ঘ', dateKey: '2027-01-01', minutes: 600 },
+  { labelEn: 'Jan 4 · CHE Exam + EEE 4.5h', labelBn: '৪ জানু · পরীক্ষা + EEE ৪.৫ ঘ', dateKey: '2027-01-04', minutes: 630 },
+  { labelEn: 'Jan 6 · EEE 6h + MAT 2.5h + CIT 1.5h', labelBn: '৬ জানু · EEE ৬ + ম্যাথ ২.৫ + CIT ১.৫', dateKey: '2027-01-06', minutes: 600 },
+  { labelEn: 'Jan 10 · EEE Exam + PHY 4.5h', labelBn: '১০ জানু · পরীক্ষা + ফিজিক্স ৪.৫ ঘ', dateKey: '2027-01-10', minutes: 630 },
+  { labelEn: 'Jan 12 · PHY 6h + MAT 3h + CIT 1h', labelBn: '১২ জানু · ফিজিক্স ৬ + ম্যাথ ৩ + CIT ১', dateKey: '2027-01-12', minutes: 600 },
+  { labelEn: 'Jan 16 · MAT 8h + CIT 2h', labelBn: '১৬ জানু · ম্যাথ ৮ ঘ + CIT ২ ঘ', dateKey: '2027-01-16', minutes: 600 },
+  { labelEn: 'Jan 20 · CIT 10h (Array)', labelBn: '২০ জানু · CIT ১০ ঘ (অ্যারে)', dateKey: '2027-01-20', minutes: 600 },
+  { labelEn: 'Jan 25 · CIT Final Exam', labelBn: '২৫ জানু · CIT ফাইনাল পরীক্ষা', dateKey: '2027-01-25', minutes: 600 },
 ];
 
 export const SettingsView: React.FC = () => {
@@ -333,30 +332,12 @@ export const SettingsView: React.FC = () => {
       {/* Exam Day Defaults */}
       <section className="card-surface rounded-2xl p-5 space-y-3">
         <h2 className="text-sm font-semibold">
-          {isBn ? 'পরীক্ষার দিনের ডিফল্ট সময়সূচি' : 'Exam Day Default Recovery Block'}
+          {isBn ? 'পরীক্ষার দিনের ডিফল্ট সময় (৪–৫ ঘণ্টা)' : 'Exam Day Post-Exam Block Duration (4–5h)'}
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="max-w-xs text-xs">
           <label className="block space-y-1.5">
             <span className="text-[var(--text-muted)] block">
-              {isBn ? 'বিশ্রামের পর শুরুর সময়' : 'Default Start Time'}
-            </span>
-            <select
-              value={settings.examRecoveryStartMinutes}
-              onChange={(e) =>
-                updateSettings({ examRecoveryStartMinutes: Number(e.target.value) })
-              }
-              className="w-full h-10 px-3 rounded-xl card-inset font-clock text-xs leading-normal"
-            >
-              {[870, 900, 930, 960, 990].map((m) => (
-                <option key={m} value={m}>
-                  {formatClock12(m, settings.language, settings.numerals)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-[var(--text-muted)] block">
-              {isBn ? 'মোট সময় (৪–৫ ঘণ্টা)' : 'Default Duration (4–5h)'}
+              {isBn ? 'পরীক্ষার পর পরের বিষয়ে একটানা সময়' : 'Default Continuous Duration'}
             </span>
             <select
               value={settings.examRecoveryDurationMinutes}

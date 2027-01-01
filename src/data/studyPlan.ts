@@ -63,9 +63,9 @@ export const SUBJECTS: Record<SubjectCode, SubjectMeta> = {
   },
   RECALL: {
     code: 'RECALL',
-    nameEn: 'Active Recall',
-    nameBn: 'সূত্র ও ভুল রিভিশন',
-    shortEn: 'Recall',
+    nameEn: 'Review',
+    nameBn: 'রিভিশন',
+    shortEn: 'Review',
     shortBn: 'রিভিশন',
     color: '#818CF8',
     softBg: 'rgba(129, 140, 248, 0.12)',
@@ -95,6 +95,9 @@ export const SUBJECTS: Record<SubjectCode, SubjectMeta> = {
 
 export const CORE_STUDY_SUBJECTS: SubjectCode[] = ['CHE', 'EEE', 'PHY', 'MAT', 'CIT'];
 
+/**
+ * Exact Theory Exam Schedule from exam_study_plan_bangla (1).pdf (সকাল ১০টা থেকে)
+ */
 export const THEORY_EXAMS: ExamItem[] = [
   {
     id: 'theory-che',
@@ -162,6 +165,9 @@ export const THEORY_EXAMS: ExamItem[] = [
   },
 ];
 
+/**
+ * Exact Practical & Oral Exam Schedule from exam_study_plan_bangla (1).pdf (গ্রুপ C, সম্ভবত দুপুর ২টা–৪টা)
+ */
 export const PRACTICAL_EXAMS: ExamItem[] = [
   {
     id: 'prac-phy',
@@ -252,388 +258,75 @@ export const PRACTICAL_EXAMS: ExamItem[] = [
 export const ALL_EXAMS: ExamItem[] = [...THEORY_EXAMS, ...PRACTICAL_EXAMS];
 
 /**
- * Exact daily routine blocks from the PDF:
- *  - 07:00–10:00 (180m): Primary subject, hard topics
- *  - 10:30–13:00 (150m): Primary subject
- *  - 14:30–17:00 (150m): Secondary subject (or split to match exact day hours)
- *  - 19:00–21:00 (120m): Tertiary subject or remainder of secondary
- *  - 21:30–22:00 (30m): Active recall — formulas & mistakes without looking
- *  - 23:00: Sleep (at least 7 hours)
+ * Exact Day-by-Day Subject Allocations from exam_study_plan_bangla (1).pdf (দিনভিত্তিক বণ্টন).
+ * Each subject becomes ONE complete continuous timer block using its exact total hours.
+ *
+ * NOTE on Jan 10 & Jan 14: Per the PDF exam-day rule
+ * ("পরীক্ষার দিন (৪, ১০, ১৪, ১৮ জানুয়ারি): পরীক্ষার পর বিশ্রাম, তারপর পরের বিষয় ৪–৫ ঘণ্টা।"),
+ * exam-day schedules take precedence on Jan 4, 10, 14, and 18.
  */
 export const ROUTINE_PHASES: RoutinePhase[] = [
   {
     id: 'phase-che',
     startDate: '2026-12-30',
     endDate: '2027-01-03',
-    labelEn: 'Dec 30 – Jan 3 · Chemistry Sprint',
-    labelBn: '৩০ ডিসেম্বর – ৩ জানুয়ারি · রসায়ন পর্ব',
+    labelEn: 'Dec 30 – Jan 3',
+    labelBn: '৩০ ডিসেম্বর – ৩ জানুয়ারি',
     allocations: [
-      { subject: 'CHE', hours: 7 },
-      { subject: 'CIT', hours: 3 },
-    ],
-    blocks: [
-      {
-        id: 'morning',
-        labelEn: 'Primary · Hard Topics',
-        labelBn: 'প্রধান বিষয়, কঠিন টপিক',
-        startMinutes: 420,
-        endMinutes: 600,
-        primarySubject: 'CHE',
-        isHardTopic: true,
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CHE', offsetMinutes: 0, durationMinutes: 180 }],
-      },
-      {
-        id: 'midday',
-        labelEn: 'Primary Subject',
-        labelBn: 'প্রধান বিষয়',
-        startMinutes: 630,
-        endMinutes: 780,
-        primarySubject: 'CHE',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CHE', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'afternoon',
-        labelEn: 'Primary Wrap + Secondary',
-        labelBn: 'রসায়ন শেষ + CIT শুরু',
-        startMinutes: 870,
-        endMinutes: 1020,
-        primarySubject: 'CHE',
-        hasPomodoroCycles: true,
-        segments: [
-          {
-            subject: 'CHE',
-            offsetMinutes: 0,
-            durationMinutes: 90,
-            noteEn: 'Complete 7h CHE target',
-            noteBn: 'রসায়নের ৭ ঘণ্টা পূর্ণ করো',
-          },
-          {
-            subject: 'CIT',
-            offsetMinutes: 90,
-            durationMinutes: 60,
-            noteEn: 'Start CIT 3h target',
-            noteBn: 'CIT-এর ৩ ঘণ্টা শুরু',
-          },
-        ],
-      },
-      {
-        id: 'evening',
-        labelEn: 'Secondary Subject',
-        labelBn: 'দ্বিতীয় বিষয়ের বাকি অংশ',
-        startMinutes: 1140,
-        endMinutes: 1260,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CIT', offsetMinutes: 0, durationMinutes: 120 }],
-      },
-      {
-        id: 'recall',
-        labelEn: 'Active Recall · Formulas & Mistakes',
-        labelBn: 'না দেখে সূত্র ও ভুলগুলো মনে করা',
-        startMinutes: 1290,
-        endMinutes: 1320,
-        primarySubject: 'RECALL',
-        hasPomodoroCycles: false,
-        segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-      },
+      { subject: 'CHE', hours: 7, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
+      { subject: 'CIT', hours: 3, role: 'secondary', labelEn: 'Secondary Subject', labelBn: 'দ্বিতীয় বিষয়' },
     ],
   },
   {
     id: 'phase-eee',
     startDate: '2027-01-05',
     endDate: '2027-01-09',
-    labelEn: 'Jan 5 – Jan 9 · EEE Sprint',
-    labelBn: '৫–৯ জানুয়ারি · EEE পর্ব',
+    labelEn: 'Jan 5 – Jan 9',
+    labelBn: '৫–৯ জানুয়ারি',
     allocations: [
-      { subject: 'EEE', hours: 6 },
-      { subject: 'MAT', hours: 2.5 },
-      { subject: 'CIT', hours: 1.5 },
-    ],
-    blocks: [
-      {
-        id: 'morning',
-        labelEn: 'Primary · Hard Topics',
-        labelBn: 'প্রধান বিষয়, কঠিন টপিক',
-        startMinutes: 420,
-        endMinutes: 600,
-        primarySubject: 'EEE',
-        isHardTopic: true,
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'EEE', offsetMinutes: 0, durationMinutes: 180 }],
-      },
-      {
-        id: 'midday',
-        labelEn: 'Primary Subject',
-        labelBn: 'প্রধান বিষয়',
-        startMinutes: 630,
-        endMinutes: 780,
-        primarySubject: 'EEE',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'EEE', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'afternoon',
-        labelEn: 'Secondary Subject',
-        labelBn: 'দ্বিতীয় বিষয়',
-        startMinutes: 870,
-        endMinutes: 1020,
-        primarySubject: 'MAT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'MAT', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'evening',
-        labelEn: 'EEE Wrap + Tertiary (CIT)',
-        labelBn: 'EEE ৩০মি + তৃতীয় বিষয় (CIT)',
-        startMinutes: 1140,
-        endMinutes: 1260,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [
-          {
-            subject: 'EEE',
-            offsetMinutes: 0,
-            durationMinutes: 30,
-            noteEn: 'Complete 6h EEE target',
-            noteBn: 'EEE-এর ৬ ঘণ্টা পূর্ণ করো',
-          },
-          {
-            subject: 'CIT',
-            offsetMinutes: 30,
-            durationMinutes: 90,
-            noteEn: 'CIT 1.5h target',
-            noteBn: 'CIT ১.৫ ঘণ্টা',
-          },
-        ],
-      },
-      {
-        id: 'recall',
-        labelEn: 'Active Recall · Formulas & Mistakes',
-        labelBn: 'না দেখে সূত্র ও ভুলগুলো মনে করা',
-        startMinutes: 1290,
-        endMinutes: 1320,
-        primarySubject: 'RECALL',
-        hasPomodoroCycles: false,
-        segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-      },
+      { subject: 'EEE', hours: 6, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
+      { subject: 'MAT', hours: 2.5, role: 'secondary', labelEn: 'Secondary Subject', labelBn: 'দ্বিতীয় বিষয়' },
+      { subject: 'CIT', hours: 1.5, role: 'tertiary', labelEn: 'Tertiary Subject', labelBn: 'তৃতীয় বিষয়' },
     ],
   },
   {
     id: 'phase-phy',
     startDate: '2027-01-10',
     endDate: '2027-01-13',
-    labelEn: 'Jan 10 – Jan 13 · Physics Sprint',
-    labelBn: '১০–১৩ জানুয়ারি · পদার্থবিজ্ঞান পর্ব',
+    labelEn: 'Jan 10 – Jan 13',
+    labelBn: '১০–১৩ জানুয়ারি',
     allocations: [
-      { subject: 'PHY', hours: 6 },
-      { subject: 'MAT', hours: 3 },
-      { subject: 'CIT', hours: 1 },
-    ],
-    blocks: [
-      {
-        id: 'morning',
-        labelEn: 'Primary · Hard Topics',
-        labelBn: 'প্রধান বিষয়, কঠিন টপিক',
-        startMinutes: 420,
-        endMinutes: 600,
-        primarySubject: 'PHY',
-        isHardTopic: true,
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'PHY', offsetMinutes: 0, durationMinutes: 180 }],
-      },
-      {
-        id: 'midday',
-        labelEn: 'Primary Subject',
-        labelBn: 'প্রধান বিষয়',
-        startMinutes: 630,
-        endMinutes: 780,
-        primarySubject: 'PHY',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'PHY', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'afternoon',
-        labelEn: 'Secondary Subject',
-        labelBn: 'দ্বিতীয় বিষয়',
-        startMinutes: 870,
-        endMinutes: 1020,
-        primarySubject: 'MAT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'MAT', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'evening',
-        labelEn: 'PHY + MAT Wrap & CIT',
-        labelBn: 'ফিজিক্স/ম্যাথ বাকি + CIT ১ ঘণ্টা',
-        startMinutes: 1140,
-        endMinutes: 1260,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [
-          {
-            subject: 'PHY',
-            offsetMinutes: 0,
-            durationMinutes: 30,
-            noteEn: 'Complete 6h PHY target',
-            noteBn: 'ফিজিক্স ৬ ঘণ্টা পূর্ণ',
-          },
-          {
-            subject: 'MAT',
-            offsetMinutes: 30,
-            durationMinutes: 30,
-            noteEn: 'Complete 3h MAT target',
-            noteBn: 'ম্যাথ ৩ ঘণ্টা পূর্ণ',
-          },
-          {
-            subject: 'CIT',
-            offsetMinutes: 60,
-            durationMinutes: 60,
-            noteEn: 'CIT 1h target',
-            noteBn: 'CIT ১ ঘণ্টা',
-          },
-        ],
-      },
-      {
-        id: 'recall',
-        labelEn: 'Active Recall · Formulas & Mistakes',
-        labelBn: 'না দেখে সূত্র ও ভুলগুলো মনে করা',
-        startMinutes: 1290,
-        endMinutes: 1320,
-        primarySubject: 'RECALL',
-        hasPomodoroCycles: false,
-        segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-      },
+      { subject: 'PHY', hours: 6, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
+      { subject: 'MAT', hours: 3, role: 'secondary', labelEn: 'Secondary Subject', labelBn: 'দ্বিতীয় বিষয়' },
+      { subject: 'CIT', hours: 1, role: 'tertiary', labelEn: 'Tertiary Subject', labelBn: 'তৃতীয় বিষয়' },
     ],
   },
   {
     id: 'phase-mat',
     startDate: '2027-01-14',
     endDate: '2027-01-17',
-    labelEn: 'Jan 14 – Jan 17 · Calculus Sprint',
-    labelBn: '১৪–১৭ জানুয়ারি · ক্যালকুলাস পর্ব',
+    labelEn: 'Jan 14 – Jan 17',
+    labelBn: '১৪–১৭ জানুয়ারি',
     allocations: [
-      { subject: 'MAT', hours: 8 },
-      { subject: 'CIT', hours: 2 },
-    ],
-    blocks: [
-      {
-        id: 'morning',
-        labelEn: 'Primary · Hard Topics',
-        labelBn: 'প্রধান বিষয়, কঠিন টপিক',
-        startMinutes: 420,
-        endMinutes: 600,
-        primarySubject: 'MAT',
-        isHardTopic: true,
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'MAT', offsetMinutes: 0, durationMinutes: 180 }],
-      },
-      {
-        id: 'midday',
-        labelEn: 'Primary Subject',
-        labelBn: 'প্রধান বিষয়',
-        startMinutes: 630,
-        endMinutes: 780,
-        primarySubject: 'MAT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'MAT', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'afternoon',
-        labelEn: 'Primary Subject (MAT)',
-        labelBn: 'ম্যাথ (৮ ঘণ্টা পূর্ণ করো)',
-        startMinutes: 870,
-        endMinutes: 1020,
-        primarySubject: 'MAT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'MAT', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'evening',
-        labelEn: 'Secondary Subject (CIT)',
-        labelBn: 'দ্বিতীয় বিষয় (CIT ২ ঘণ্টা)',
-        startMinutes: 1140,
-        endMinutes: 1260,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CIT', offsetMinutes: 0, durationMinutes: 120 }],
-      },
-      {
-        id: 'recall',
-        labelEn: 'Active Recall · Formulas & Mistakes',
-        labelBn: 'না দেখে সূত্র ও ভুলগুলো মনে করা',
-        startMinutes: 1290,
-        endMinutes: 1320,
-        primarySubject: 'RECALL',
-        hasPomodoroCycles: false,
-        segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-      },
+      { subject: 'MAT', hours: 8, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
+      { subject: 'CIT', hours: 2, role: 'secondary', labelEn: 'Secondary Subject', labelBn: 'দ্বিতীয় বিষয়' },
     ],
   },
   {
     id: 'phase-cit',
     startDate: '2027-01-19',
     endDate: '2027-01-24',
-    labelEn: 'Jan 19 – Jan 24 · CIT Intensive',
-    labelBn: '১৯–২৪ জানুয়ারি · CIT নিবিড় পর্ব',
-    allocations: [{ subject: 'CIT', hours: 10 }],
-    blocks: [
-      {
-        id: 'morning',
-        labelEn: 'CIT · Hard Topics',
-        labelBn: 'প্রধান বিষয়, কঠিন টপিক',
-        startMinutes: 420,
-        endMinutes: 600,
-        primarySubject: 'CIT',
-        isHardTopic: true,
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CIT', offsetMinutes: 0, durationMinutes: 180 }],
-      },
-      {
-        id: 'midday',
-        labelEn: 'CIT · Practice & Coding',
-        labelBn: 'CIT · কোড অনুশীলন',
-        startMinutes: 630,
-        endMinutes: 780,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CIT', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'afternoon',
-        labelEn: 'CIT · Problem Solving',
-        labelBn: 'CIT · সমস্যা সমাধান',
-        startMinutes: 870,
-        endMinutes: 1020,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CIT', offsetMinutes: 0, durationMinutes: 150 }],
-      },
-      {
-        id: 'evening',
-        labelEn: 'CIT · Revision & Dry Run',
-        labelBn: 'CIT · রিভিশন ও ড্রাই রান',
-        startMinutes: 1140,
-        endMinutes: 1260,
-        primarySubject: 'CIT',
-        hasPomodoroCycles: true,
-        segments: [{ subject: 'CIT', offsetMinutes: 0, durationMinutes: 120 }],
-      },
-      {
-        id: 'recall',
-        labelEn: 'Active Recall · Syntax & Bugs',
-        labelBn: 'না দেখে সূত্র ও ভুলগুলো মনে করা',
-        startMinutes: 1290,
-        endMinutes: 1320,
-        primarySubject: 'RECALL',
-        hasPomodoroCycles: false,
-        segments: [{ subject: 'RECALL', offsetMinutes: 0, durationMinutes: 30 }],
-      },
+    labelEn: 'Jan 19 – Jan 24',
+    labelBn: '১৯–২৪ জানুয়ারি',
+    allocations: [
+      { subject: 'CIT', hours: 10, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
     ],
   },
 ];
 
+/**
+ * Exact date-specific CIT notes from exam_study_plan_bangla (1).pdf (বিষয়ভিত্তিক কাজ)
+ */
 export const CIT_DAILY_TOPICS: Record<string, { en: string; bn: string }> = {
   '2027-01-19': { en: 'Decision & Loop', bn: 'ডিসিশন ও লুপ' },
   '2027-01-20': { en: 'Array', bn: 'অ্যারে' },
@@ -653,10 +346,10 @@ export const CIT_DAILY_TOPICS: Record<string, { en: string; bn: string }> = {
 };
 
 export const PLAN_META = {
-  titleEn: '1st Semester Final: Routine & Study Plan',
-  titleBn: 'প্রথম সেমিস্টার ফাইনাল: রুটিন ও পড়ার পরিকল্পনা',
-  subtitleEn: 'PSTU CSE, Session 2025–26 · 10 hours daily',
-  subtitleBn: 'PSTU CSE, সেশন ২০২৫–২৬ · প্রতিদিন ১০ ঘণ্টা',
+  titleEn: '1st Semester Final: Daily Study Timer',
+  titleBn: 'প্রথম সেমিস্টার ফাইনাল: দৈনিক পড়ার টাইমার',
+  subtitleEn: 'PSTU CSE, Session 2025–26 · Dynamic PDF schedule (Asia/Dhaka)',
+  subtitleBn: 'PSTU CSE, সেশন ২০২৫–২৬ · PDF অনুযায়ী দিনভিত্তিক রুটিন (বাংলাদেশ সময়)',
   noticeWarningEn:
     'Verify the final routine, exact exam times, and your group on the department notice board.',
   noticeWarningBn: 'নোটিশ বোর্ডে চূড়ান্ত রুটিন, পরীক্ষার সময় ও নিজের গ্রুপ মিলিয়ে নাও।',
@@ -664,8 +357,6 @@ export const PLAN_META = {
     'Exam days (Jan 4, 10, 14, 18): Rest after the exam, then study the next subject for 4–5 hours.',
   examDayRuleBn:
     'পরীক্ষার দিন (৪, ১০, ১৪, ১৮ জানুয়ারি): পরীক্ষার পর বিশ্রাম, তারপর পরের বিষয় ৪–৫ ঘণ্টা।',
-  sleepStartMinutes: 1380, // 23:00
-  morningStartMinutes: 420, // 07:00
   planStartDate: '2026-12-30',
   planEndDate: '2027-03-16',
   theoryEndDate: '2027-01-25',

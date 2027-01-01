@@ -17,7 +17,7 @@ export const AnalyticsView: React.FC = () => {
   const [manualDate, setManualDate] = useState(snapshot.dateKey);
   const [manualSubject, setManualSubject] = useState<SubjectCode>('CHE');
   const [manualMinutes, setManualMinutes] = useState(50);
-  const [manualBlock, setManualBlock] = useState<StudySessionRecord['blockId']>('morning');
+  const [manualBlock, setManualBlock] = useState<StudySessionRecord['blockId']>('primary');
 
   // Aggregate total hours planned across core theory phases
   const targetHoursBySubject = useMemo(() => {
@@ -330,10 +330,10 @@ export const AnalyticsView: React.FC = () => {
             }
             className="h-10 px-3 rounded-xl card-inset text-xs font-medium"
           >
-            <option value="morning">{isBn ? 'সকাল (৭–১০)' : 'Morning (7–10)'}</option>
-            <option value="midday">{isBn ? 'দুপুর (১০:৩০–১)' : 'Midday (10:30–1)'}</option>
-            <option value="afternoon">{isBn ? 'বিকাল (২:৩০–৫)' : 'Afternoon (2:30–5)'}</option>
-            <option value="evening">{isBn ? 'সন্ধ্যা (৭–৯)' : 'Evening (7–9)'}</option>
+            <option value="primary">{isBn ? 'প্রধান ব্লক' : 'Primary Block'}</option>
+            <option value="secondary">{isBn ? 'দ্বিতীয় ব্লক' : 'Secondary Block'}</option>
+            <option value="tertiary">{isBn ? 'তৃতীয় ব্লক' : 'Tertiary Block'}</option>
+            <option value="recovery">{isBn ? 'পরীক্ষার পর ব্লক' : 'Post-Exam Block'}</option>
           </select>
           <input
             type="number"
