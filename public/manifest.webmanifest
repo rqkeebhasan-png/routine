@@ -1,0 +1,17 @@
+{
+  "name": "PSTU CSE Routine — Fixed Timer",
+  "short_name": "Fixed Timer",
+  "description": "Wall-clock anchored study timer for PSTU CSE 1st Semester Final (Session 2025-26)",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0C0E12",
+  "theme_color": "#0C0E12",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
