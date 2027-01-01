@@ -96,6 +96,68 @@ describe('mergeSessions', () => {
     expect(mergedCustom?.completed).toBe(true);
     expect(mergedCustom?.status).toBe('completed');
   });
+
+  it('deduplicates fixed block sessions created on separate devices offline', () => {
+    const devA: StudySessionRecord = {
+      id: 'blk_uuid_a',
+      dateKey: '2027-01-01',
+      blockId: 'primary',
+      subject: 'CHE',
+      plannedMinutes: 420,
+      focusedSeconds: 10800,
+      missedSeconds: 0,
+      cyclesCompleted: 3,
+      checkedInAt: '2027-01-01T02:00:00.000Z',
+      lastUpdatedAt: '2027-01-01T05:00:00.000Z',
+      completed: false,
+      status: 'paused',
+      syncStatus: 'local',
+    };
+    const devB: StudySessionRecord = {
+      ...devA,
+      id: 'blk_2027-01-01_primary_CHE',
+      focusedSeconds: 1200,
+      cyclesCompleted: 0,
+      lastUpdatedAt: '2027-01-01T05:10:00.000Z',
+      status: 'active',
+    };
+    const merged = mergeSessions([devA], [devB]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe('blk_2027-01-01_primary_CHE');
+    expect(merged[0].focusedSeconds).toBe(10800);
+    expect(merged[0].cyclesCompleted).toBe(3);
+    expect(merged[0].status).toBe('active');
+  });
+
+  it('clears stale completed=true when a newer record expands plannedMinutes above focusedSeconds', () => {
+    const oldDone: StudySessionRecord = {
+      id: 'blk_2027-01-04_recovery_EEE',
+      dateKey: '2027-01-04',
+      blockId: 'recovery',
+      subject: 'EEE',
+      plannedMinutes: 240,
+      focusedSeconds: 14400,
+      missedSeconds: 0,
+      cyclesCompleted: 4,
+      checkedInAt: '2027-01-04T09:00:00.000Z',
+      lastUpdatedAt: '2027-01-04T13:00:00.000Z',
+      completed: true,
+      status: 'completed',
+      syncStatus: 'synced',
+    };
+    const expanded: StudySessionRecord = {
+      ...oldDone,
+      plannedMinutes: 300,
+      completed: false,
+      status: 'paused',
+      lastUpdatedAt: '2027-01-04T13:05:00.000Z',
+      syncStatus: 'local',
+    };
+    const merged = mergeSessions([expanded], [oldDone]);
+    expect(merged[0].plannedMinutes).toBe(300);
+    expect(merged[0].completed).toBe(false);
+    expect(merged[0].status).toBe('paused');
+  });
 });
 
 describe('immutableSessionPermissions', () => {
@@ -141,5 +203,29 @@ describe('mergeIntervals', () => {
     expect(merged.map((m) => m.id)).toEqual(['iv_1', 'iv_2']);
     expect(merged[0].durationSeconds).toBe(1200);
     expect(merged[0].isActive).toBe(false);
+  });
+
+  it('keeps isActive=true when the active version has a strictly newer endAt', () => {
+    const staleClosed: TimerInterval = {
+      id: 'iv_live',
+      dateKey: '2027-01-01',
+      subject: 'CHE',
+      blockId: 'primary',
+      startAt: '2027-01-01T13:00:00.000Z',
+      endAt: '2027-01-01T13:05:00.000Z',
+      durationSeconds: 300,
+      isActive: false,
+      syncStatus: 'synced',
+    };
+    const newerActive: TimerInterval = {
+      ...staleClosed,
+      endAt: '2027-01-01T13:10:00.000Z',
+      durationSeconds: 600,
+      isActive: true,
+      syncStatus: 'local',
+    };
+    const merged = mergeIntervals([newerActive], [staleClosed]);
+    expect(merged[0].isActive).toBe(true);
+    expect(merged[0].durationSeconds).toBe(600);
   });
 });

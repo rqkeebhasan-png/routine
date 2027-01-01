@@ -23,7 +23,7 @@ export const ExamsView: React.FC = () => {
   }, [sessions]);
 
   const nextTheoryId = THEORY_EXAMS.find(
-    (e) => toEpochMs(e.date, e.endMinutes, settings.timezoneLock) > snapshot.nowMs
+    (e) => toEpochMs(e.date, e.endMinutes, 'Asia/Dhaka') > snapshot.nowMs
   )?.id;
 
   return (
@@ -61,11 +61,16 @@ export const ExamsView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {THEORY_EXAMS.map((exam) => {
             const meta = SUBJECTS[exam.subjectCode];
-            const startMs = toEpochMs(exam.date, exam.startMinutes, settings.timezoneLock);
-            const endMs = toEpochMs(exam.date, exam.endMinutes, settings.timezoneLock);
-            const cd = formatDurationDHMS(startMs, snapshot.nowMs, settings.language, settings.numerals);
+            const startMs = toEpochMs(exam.date, exam.startMinutes, 'Asia/Dhaka');
+            const endMs = toEpochMs(exam.date, exam.endMinutes, 'Asia/Dhaka');
             const isPast = endMs <= snapshot.nowMs;
             const isLive = startMs <= snapshot.nowMs && endMs > snapshot.nowMs;
+            const cd = formatDurationDHMS(
+              isLive ? endMs : startMs,
+              snapshot.nowMs,
+              settings.language,
+              settings.numerals
+            );
             const isNext = exam.id === nextTheoryId;
 
             const loggedMin = (loggedBySubject[exam.subjectCode] ?? 0) / 60;
@@ -122,20 +127,27 @@ export const ExamsView: React.FC = () => {
 
                 {/* Live Countdown Tiles */}
                 {!isPast && (
-                  <div className="grid grid-cols-4 gap-1.5 text-center">
-                    {[
-                      { v: cd.days, l: isBn ? 'দিন' : 'd' },
-                      { v: cd.hours, l: isBn ? 'ঘ' : 'h' },
-                      { v: cd.minutes, l: isBn ? 'মি' : 'm' },
-                      { v: cd.seconds, l: isBn ? 'সে' : 's' },
-                    ].map((u) => (
-                      <div key={u.l} className="rounded-lg card-inset py-2">
-                        <div className="font-clock text-base font-bold leading-none">
-                          {localizeDigits(String(u.v).padStart(2, '0'), settings.numerals)}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)] mt-1">{u.l}</div>
+                  <div className="space-y-1.5">
+                    {isLive && (
+                      <div className="text-[10px] font-semibold text-rose-400 uppercase tracking-wider">
+                        {isBn ? 'পরীক্ষা শেষ হতে বাকি' : 'Exam ends in'}
                       </div>
-                    ))}
+                    )}
+                    <div className="grid grid-cols-4 gap-1.5 text-center">
+                      {[
+                        { v: cd.days, l: isBn ? 'দিন' : 'd' },
+                        { v: cd.hours, l: isBn ? 'ঘ' : 'h' },
+                        { v: cd.minutes, l: isBn ? 'মি' : 'm' },
+                        { v: cd.seconds, l: isBn ? 'সে' : 's' },
+                      ].map((u) => (
+                        <div key={u.l} className="rounded-lg card-inset py-2">
+                          <div className="font-clock text-base font-bold leading-none">
+                            {localizeDigits(String(u.v).padStart(2, '0'), settings.numerals)}
+                          </div>
+                          <div className="text-[10px] text-[var(--text-muted)] mt-1">{u.l}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -178,8 +190,16 @@ export const ExamsView: React.FC = () => {
           <div className="divide-y divide-[var(--border-subtle)]">
             {PRACTICAL_EXAMS.map((exam) => {
               const meta = SUBJECTS[exam.subjectCode];
-              const startMs = toEpochMs(exam.date, exam.startMinutes, settings.timezoneLock);
-              const cd = formatDurationDHMS(startMs, snapshot.nowMs, settings.language, settings.numerals);
+              const startMs = toEpochMs(exam.date, exam.startMinutes, 'Asia/Dhaka');
+              const endMs = toEpochMs(exam.date, exam.endMinutes, 'Asia/Dhaka');
+              const isPast = endMs <= snapshot.nowMs;
+              const isLive = startMs <= snapshot.nowMs && endMs > snapshot.nowMs;
+              const cd = formatDurationDHMS(
+                isLive ? endMs : startMs,
+                snapshot.nowMs,
+                settings.language,
+                settings.numerals
+              );
               const isOral = exam.type === 'oral';
 
               return (
@@ -216,14 +236,24 @@ export const ExamsView: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="font-clock text-xs font-semibold px-3 py-1.5 rounded-lg card-inset self-start sm:self-auto text-[var(--text-secondary)]">
-                    {cd.isPast
+                  <div
+                    className={`font-clock text-xs font-semibold px-3 py-1.5 rounded-lg self-start sm:self-auto ${
+                      isLive
+                        ? 'bg-rose-500 text-white'
+                        : 'card-inset text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {isPast
                       ? isBn
                         ? 'সম্পন্ন'
                         : 'Done'
-                      : isBn
-                        ? `${cd.compact} বাকি`
-                        : `in ${cd.compact}`}
+                      : isLive
+                        ? isBn
+                          ? `চলছে · ${cd.compact}`
+                          : `LIVE · ${cd.compact}`
+                        : isBn
+                          ? `${cd.compact} বাকি`
+                          : `in ${cd.compact}`}
                   </div>
                 </div>
               );

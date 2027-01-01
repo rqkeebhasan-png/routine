@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CORE_STUDY_SUBJECTS, SUBJECTS } from '../data/studyPlan';
-import { addDaysToDateKey, getClockParts } from '../engine/timerEngine';
+import { addDaysToDateKey, getClockParts, isValidDateKey } from '../engine/timerEngine';
 import type { SubjectCode, TimerInterval } from '../types';
 import {
   formatDateKey,
@@ -19,22 +19,40 @@ export const ActivityTimelineCard: React.FC = () => {
   const [filterSubj, setFilterSubj] = useState<'ALL' | SubjectCode>('ALL');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  // Filter intervals for the selected date & subject, sorted chronologically
+  // Auto-advance selectedDate across midnight rollover when viewing "today"
+  const prevTodayRef = useRef(snapshot.dateKey);
+  useEffect(() => {
+    if (prevTodayRef.current !== snapshot.dateKey) {
+      const prev = prevTodayRef.current;
+      prevTodayRef.current = snapshot.dateKey;
+      setSelectedDate((cur) => (cur === prev ? snapshot.dateKey : cur));
+    }
+  }, [snapshot.dateKey]);
+
+  const getIntervalDisplayDateKey = (iv: TimerInterval): string => {
+    const startMs = Date.parse(iv.startAt);
+    if (!Number.isFinite(startMs)) return iv.dateKey;
+    return getClockParts(startMs, settings.timezoneLock).dateKey;
+  };
+
+  // Filter intervals for the selected date & subject in active timezone, sorted chronologically
   const dayIntervals = useMemo(() => {
     return intervals
-      .filter((iv) => iv.dateKey === selectedDate)
+      .filter((iv) => getIntervalDisplayDateKey(iv) === selectedDate)
       .filter((iv) => filterSubj === 'ALL' || iv.subject === filterSubj)
       .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-  }, [intervals, selectedDate, filterSubj]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intervals, selectedDate, filterSubj, settings.timezoneLock]);
 
   // All subjects that have activity on this date (for swimlanes & pills)
   const activeSubjectsOnDay = useMemo(() => {
     const set = new Set<SubjectCode>();
     for (const iv of intervals) {
-      if (iv.dateKey === selectedDate) set.add(iv.subject);
+      if (getIntervalDisplayDateKey(iv) === selectedDate) set.add(iv.subject);
     }
     return CORE_STUDY_SUBJECTS.filter((c) => set.has(c));
-  }, [intervals, selectedDate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intervals, selectedDate, settings.timezoneLock]);
 
   const swimlaneSubjects = useMemo(() => {
     if (filterSubj !== 'ALL') return [filterSubj];
@@ -56,10 +74,15 @@ export const ActivityTimelineCard: React.FC = () => {
       const endParts = getClockParts(endMs, settings.timezoneLock);
 
       const startSec = startParts.secondsOfDay;
-      // Handle midnight wrap gracefully
+      // Use recorded active durationSeconds so sleep/throttling/crash gaps don't inflate bars
+      const durSec = Number.isFinite(iv.durationSeconds) ? Math.max(0, iv.durationSeconds) : 0;
+      // Handle midnight wrap relative to startParts.dateKey (consistent across timezone changes)
+      const visualEndSec =
+        endParts.dateKey === startParts.dateKey
+          ? Math.max(startSec, Math.min(endParts.secondsOfDay, startSec + Math.max(durSec, 60)))
+          : 86400;
       const endSec =
-        endParts.dateKey === iv.dateKey ? endParts.secondsOfDay : 86400;
-      const durSec = Math.max(iv.durationSeconds, Math.round((endMs - startMs) / 1000));
+        endParts.dateKey === startParts.dateKey ? endParts.secondsOfDay : 86400;
 
       const prevSubjTotal = runningBySubj[iv.subject] ?? 0;
       const cumulativeSec = prevSubjTotal + durSec;
@@ -77,6 +100,7 @@ export const ActivityTimelineCard: React.FC = () => {
         index: idx + 1,
         startSec,
         endSec,
+        visualEndSec,
         durSec,
         cumulativeSec,
         gapSec,
@@ -103,7 +127,9 @@ export const ActivityTimelineCard: React.FC = () => {
   const nowPct = Math.max(0, Math.min(100, (snapshot.secondsOfDay / 86400) * 100));
 
   const ticks = isBn
-    ? ['১২টা', '৩টা', '৬টা', '৯টা', '১২টা', '৩টা', '৬টা', '৯টা', '১২টা']
+    ? ['12', '3', '6', '9', '12', '3', '6', '9', '12'].map(
+        (h) => `${localizeDigits(h, settings.numerals)}টা`
+      )
     : ['12 AM', '3 AM', '6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM', '12 AM'];
 
   return (
@@ -146,7 +172,11 @@ export const ActivityTimelineCard: React.FC = () => {
             type="date"
             aria-label={isBn ? 'তারিখ' : 'Activity date'}
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
+            onChange={(e) => {
+              if (isValidDateKey(e.target.value)) {
+                setSelectedDate(e.target.value);
+              }
+            }}
             className="h-8 px-2.5 rounded-lg card-inset text-xs font-clock"
           />
           <button
@@ -185,7 +215,7 @@ export const ActivityTimelineCard: React.FC = () => {
         {CORE_STUDY_SUBJECTS.map((code) => {
           const meta = SUBJECTS[code];
           const count = intervals.filter(
-            (iv) => iv.dateKey === selectedDate && iv.subject === code
+            (iv) => getIntervalDisplayDateKey(iv) === selectedDate && iv.subject === code
           ).length;
           return (
             <button
@@ -248,7 +278,7 @@ export const ActivityTimelineCard: React.FC = () => {
                   {/* Interval bars */}
                   {rows.map((entry) => {
                     const leftPct = (entry.startSec / 86400) * 100;
-                    const rawWidthPct = ((entry.endSec - entry.startSec) / 86400) * 100;
+                    const rawWidthPct = ((entry.visualEndSec - entry.startSec) / 86400) * 100;
                     const widthPct = Math.max(rawWidthPct, 0.9);
                     const isHovered = hoveredId === entry.iv.id;
                     return (

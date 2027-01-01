@@ -62,7 +62,7 @@ export const UpdateBanner: React.FC = () => {
   const isNative = isAndroidNativeApp();
 
   return (
-    <div className="sticky top-0 z-40 px-4 py-2.5 bg-amber-500 text-slate-950 flex flex-wrap items-center justify-between gap-2 shadow-md">
+    <div className="relative z-40 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-amber-500 text-slate-950 flex flex-wrap items-center justify-between gap-2 shadow-md">
       <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold min-w-0">
         <Sparkles className="w-4 h-4 shrink-0" />
         <span className="truncate">

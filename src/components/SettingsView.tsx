@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Cloud,
@@ -37,20 +37,43 @@ export const SettingsView: React.FC = () => {
   } = useApp();
 
   const isBn = settings.language === 'bn';
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<AppVersionManifest | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
 
-  const flash = (msg: string) => {
-    setStatusMsg(msg);
-    window.setTimeout(() => setStatusMsg(null), 3500);
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flash = (text: string, kind: 'ok' | 'error' = 'ok') => {
+    setStatusMsg({ kind, text });
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
+      setStatusMsg(null);
+      flashTimerRef.current = null;
+    }, 3500);
   };
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     try {
       const res = await checkForAppUpdate();
-      if (res.hasUpdate && res.manifest) {
+      if (res.error) {
+        setAvailableUpdate(null);
+        flash(
+          isBn
+            ? `আপডেট চেক করা যায়নি (${res.error})। ইন্টারনেট সংযোগ পরীক্ষা করো।`
+            : `Could not check for updates (${res.error}). Check your connection.`,
+          'error'
+        );
+      } else if (res.hasUpdate && res.manifest) {
         setAvailableUpdate(res.manifest);
         flash(
           isBn
@@ -101,8 +124,14 @@ export const SettingsView: React.FC = () => {
       </div>
 
       {statusMsg && (
-        <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-4 py-2.5 text-xs font-semibold text-emerald-500">
-          {statusMsg}
+        <div
+          className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+            statusMsg.kind === 'error'
+              ? 'bg-rose-500/12 border-rose-500/35 text-rose-400'
+              : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-500'
+          }`}
+        >
+          {statusMsg.text}
         </div>
       )}
 
@@ -230,7 +259,7 @@ export const SettingsView: React.FC = () => {
             <select
               value={settings.chimeStyle}
               onChange={(e) => updateSettings({ chimeStyle: e.target.value as ChimeStyle })}
-              className="w-full bg-transparent font-semibold text-xs outline-none"
+              className="w-full bg-transparent font-semibold text-xs rounded-md"
             >
               <option value="bell" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
                 Bell
@@ -354,7 +383,13 @@ export const SettingsView: React.FC = () => {
         )}
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {!cloudUser ? (
+          {!APPWRITE_CONFIG.enabled ? (
+            <span className="text-xs text-[var(--text-muted)]">
+              {isBn
+                ? 'ক্লাউড সিঙ্ক কনফিগারেশনে বন্ধ করা আছে।'
+                : 'Cloud sync is disabled in this build.'}
+            </span>
+          ) : !cloudUser ? (
             <button
               onClick={openAuthModal}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors"

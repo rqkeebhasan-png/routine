@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Clock, Play, PlusCircle, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Clock, Lock, Play, PlusCircle, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CORE_STUDY_SUBJECTS, SUBJECTS } from '../data/studyPlan';
 import type { SubjectCode } from '../types';
@@ -22,24 +22,34 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
   fromCompletedBlock = false,
   onClose,
 }) => {
-  const { settings, todayStudyBlocks, startCustomTimer, isPreviewMode } = useApp();
+  const { settings, todayStudyBlocks, completedFixedSubjects, startCustomTimer, isPreviewMode } = useApp();
   const isBn = settings.language === 'bn';
 
   const defaultSubject: SubjectCode =
-    initialSubject ?? todayStudyBlocks[0]?.subject ?? 'CHE';
+    initialSubject && completedFixedSubjects.includes(initialSubject)
+      ? initialSubject
+      : completedFixedSubjects[0] ?? todayStudyBlocks[0]?.subject ?? 'CHE';
 
   const [subject, setSubject] = useState<SubjectCode>(defaultSubject);
-  const [hours, setHours] = useState<number>(0);
-  const [minutes, setMinutes] = useState<number>(45);
+  const [hoursInput, setHoursInput] = useState<string>('0');
+  const [minutesInput, setMinutesInput] = useState<string>('45');
   const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef<boolean>(false);
 
+  // Only reset form state on false -> true transition (prevents 1s clock ticks from wiping inputs)
   useEffect(() => {
-    if (!open) return;
-    setSubject(initialSubject ?? todayStudyBlocks[0]?.subject ?? 'CHE');
-    setHours(0);
-    setMinutes(45);
-    setError(null);
-  }, [open, initialSubject, todayStudyBlocks]);
+    if (open && !wasOpenRef.current) {
+      const nextSubject =
+        initialSubject && completedFixedSubjects.includes(initialSubject)
+          ? initialSubject
+          : completedFixedSubjects[0] ?? todayStudyBlocks[0]?.subject ?? 'CHE';
+      setSubject(nextSubject);
+      setHoursInput('0');
+      setMinutesInput('45');
+      setError(null);
+    }
+    wasOpenRef.current = open;
+  }, [open, initialSubject, completedFixedSubjects, todayStudyBlocks]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,12 +62,17 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
 
   if (!open) return null;
 
-  const totalMinutes = Math.max(0, Math.floor(hours)) * 60 + Math.max(0, Math.floor(minutes));
+  const parsedHours = hoursInput === '' ? 0 : parseInt(hoursInput, 10);
+  const parsedMinutes = minutesInput === '' ? 0 : parseInt(minutesInput, 10);
+  const safeHours = Number.isFinite(parsedHours) ? Math.max(0, parsedHours) : 0;
+  const safeMinutes = Number.isFinite(parsedMinutes) ? Math.max(0, parsedMinutes) : 0;
+  const totalMinutes = safeHours * 60 + safeMinutes;
   const selectedMeta = SUBJECTS[subject];
+  const isSubjectUnlocked = completedFixedSubjects.includes(subject);
 
   const applyPreset = (presetMin: number) => {
-    setHours(Math.floor(presetMin / 60));
-    setMinutes(presetMin % 60);
+    setHoursInput(String(Math.floor(presetMin / 60)));
+    setMinutesInput(String(presetMin % 60));
     setError(null);
   };
 
@@ -68,6 +83,14 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
         isBn
           ? 'প্রিভিউ মোডে কাস্টম টাইমার চালু করা যাবে না।'
           : 'Exit preview mode to start a custom timer.'
+      );
+      return;
+    }
+    if (!isSubjectUnlocked) {
+      setError(
+        isBn
+          ? 'আগে এই বিষয়ের মেইন টাইমার শেষ করো, তারপর কাস্টম টাইমার চালু হবে।'
+          : "Finish this subject's main timer first to unlock its custom timer."
       );
       return;
     }
@@ -89,11 +112,19 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
           ? (matchedFixed.id as 'primary' | 'secondary' | 'tertiary' | 'recovery')
           : 'primary';
 
-    startCustomTimer({
+    const started = startCustomTimer({
       subject,
       minutes: totalMinutes,
       parentBlockId,
     });
+    if (!started) {
+      setError(
+        isBn
+          ? 'আগে এই বিষয়ের মেইন টাইমার শেষ করো।'
+          : "Finish this subject's main timer first."
+      );
+      return;
+    }
     onClose();
   };
 
@@ -155,16 +186,33 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
             <div className="grid grid-cols-5 gap-1.5">
               {CORE_STUDY_SUBJECTS.map((code) => {
                 const meta = SUBJECTS[code];
-                const active = subject === code;
+                const unlocked = completedFixedSubjects.includes(code);
+                const active = subject === code && unlocked;
                 return (
                   <button
                     key={code}
                     type="button"
-                    onClick={() => setSubject(code)}
+                    disabled={!unlocked}
+                    onClick={() => {
+                      if (!unlocked) return;
+                      setSubject(code);
+                      setError(null);
+                    }}
+                    title={
+                      unlocked
+                        ? isBn
+                          ? meta.nameBn
+                          : meta.nameEn
+                        : isBn
+                          ? 'মেইন টাইমার শেষ হলে আনলক হবে'
+                          : 'Unlocks after main timer completes'
+                    }
                     className={`rounded-xl py-2 px-1 text-center border transition-all text-[11px] font-bold ${
                       active
                         ? 'ring-1 ring-offset-0'
-                        : 'card-inset text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                        : unlocked
+                          ? 'card-inset text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                          : 'card-inset text-[var(--text-muted)] opacity-45 cursor-not-allowed'
                     }`}
                     style={
                       active
@@ -176,10 +224,14 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
                         : undefined
                     }
                   >
-                    <span
-                      className="block w-2 h-2 rounded-full mx-auto mb-1"
-                      style={{ backgroundColor: meta.color }}
-                    />
+                    {unlocked ? (
+                      <span
+                        className="block w-2 h-2 rounded-full mx-auto mb-1"
+                        style={{ backgroundColor: meta.color }}
+                      />
+                    ) : (
+                      <Lock className="w-2.5 h-2.5 mx-auto mb-1 text-[var(--text-muted)]" />
+                    )}
                     <span className="truncate block">
                       {isBn ? meta.shortBn : meta.shortEn}
                     </span>
@@ -188,7 +240,9 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
               })}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">
-              {isBn ? selectedMeta.nameBn : selectedMeta.nameEn}
+              {isBn
+                ? 'শুধু মেইন টাইমার শেষ হওয়া সাবজেক্টগুলোতে কাস্টম টাইমার চালু করা যাবে।'
+                : 'Only subjects with a completed main timer today are unlocked.'}
             </div>
           </div>
 
@@ -228,13 +282,21 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
                 type="number"
                 min={0}
                 max={12}
-                value={hours}
+                step={1}
+                value={hoursInput}
                 onChange={(e) => {
-                  const val = Math.max(0, Math.min(12, Number(e.target.value) || 0));
-                  setHours(val);
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setHoursInput('');
+                    setError(null);
+                    return;
+                  }
+                  const val = parseInt(raw, 10);
+                  if (!Number.isFinite(val)) return;
+                  setHoursInput(String(Math.max(0, Math.min(12, val))));
                   setError(null);
                 }}
-                className="w-full h-11 px-3 rounded-xl card-inset font-clock text-sm font-semibold focus:outline-none focus:border-amber-500/50"
+                className="w-full h-11 px-3 rounded-xl card-inset font-clock text-sm font-semibold focus:border-amber-500/50"
               />
             </label>
             <label className="block space-y-1 text-xs">
@@ -245,13 +307,21 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
                 type="number"
                 min={0}
                 max={59}
-                value={minutes}
+                step={1}
+                value={minutesInput}
                 onChange={(e) => {
-                  const val = Math.max(0, Math.min(59, Number(e.target.value) || 0));
-                  setMinutes(val);
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setMinutesInput('');
+                    setError(null);
+                    return;
+                  }
+                  const val = parseInt(raw, 10);
+                  if (!Number.isFinite(val)) return;
+                  setMinutesInput(String(Math.max(0, Math.min(59, val))));
                   setError(null);
                 }}
-                className="w-full h-11 px-3 rounded-xl card-inset font-clock text-sm font-semibold focus:outline-none focus:border-amber-500/50"
+                className="w-full h-11 px-3 rounded-xl card-inset font-clock text-sm font-semibold focus:border-amber-500/50"
               />
             </label>
           </div>
@@ -286,7 +356,7 @@ export const CustomTimerModal: React.FC<CustomTimerModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isPreviewMode || totalMinutes < 1}
+              disabled={isPreviewMode || !isSubjectUnlocked || totalMinutes < 1}
               className="flex-[1.6] h-11 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Play className="w-3.5 h-3.5" />

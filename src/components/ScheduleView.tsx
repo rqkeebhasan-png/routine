@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Calendar, CheckCircle2, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PLAN_META, ROUTINE_PHASES, SUBJECTS } from '../data/studyPlan';
@@ -22,6 +22,16 @@ export const ScheduleView: React.FC = () => {
   const isBn = settings.language === 'bn';
   const [selectedDate, setSelectedDate] = useState<string>(() => snapshot.dateKey);
 
+  // Auto-advance selectedDate across midnight rollover when viewing "today"
+  const prevTodayRef = useRef(snapshot.dateKey);
+  useEffect(() => {
+    if (prevTodayRef.current !== snapshot.dateKey) {
+      const prev = prevTodayRef.current;
+      prevTodayRef.current = snapshot.dateKey;
+      setSelectedDate((cur) => (cur === prev ? snapshot.dateKey : cur));
+    }
+  }, [snapshot.dateKey]);
+
   const allStudyDates = useMemo(() => getDateRangeKeys('2027-01-01', '2027-01-25'), []);
 
   const selectedSchedule = useMemo(
@@ -40,7 +50,12 @@ export const ScheduleView: React.FC = () => {
 
   const getLoggedSecondsFor = (dateKey: string, subject: string): number =>
     sessions
-      .filter((s) => s.dateKey === dateKey && s.subject === subject)
+      .filter(
+        (s) =>
+          s.dateKey === dateKey &&
+          s.subject === subject &&
+          !s.id.startsWith('custom_')
+      )
       .reduce((sum, s) => sum + s.focusedSeconds, 0);
 
   const isPastDay = selectedDate < snapshot.dateKey;

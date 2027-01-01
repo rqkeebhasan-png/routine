@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Cloud, Loader2, Lock, Mail, User, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -12,6 +12,19 @@ export const AuthModal: React.FC = () => {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!authModalOpen) {
+      setPassword('');
+      setError(null);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) closeAuthModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [authModalOpen, submitting, closeAuthModal]);
 
   if (!authModalOpen) return null;
 
@@ -49,11 +62,19 @@ export const AuthModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
+      onClick={() => {
+        if (!submitting) closeAuthModal();
+      }}
     >
-      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto card-surface rounded-3xl p-5 sm:p-7 relative shadow-2xl">
+      <div
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto card-surface rounded-3xl p-5 sm:p-7 relative shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
+          type="button"
+          disabled={submitting}
           onClick={closeAuthModal}
-          className="absolute top-4 right-4 w-8 h-8 rounded-lg card-inset flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          className="absolute top-4 right-4 w-8 h-8 rounded-lg card-inset flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-45"
           aria-label="Close"
         >
           <X className="w-4 h-4" />
@@ -85,11 +106,12 @@ export const AuthModal: React.FC = () => {
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl card-inset mb-5 text-xs font-semibold">
           <button
             type="button"
+            disabled={submitting}
             onClick={() => {
               setMode('login');
               setError(null);
             }}
-            className={`h-9 rounded-lg transition-colors ${
+            className={`h-9 rounded-lg transition-colors disabled:opacity-50 ${
               mode === 'login'
                 ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-muted)]'
@@ -99,11 +121,12 @@ export const AuthModal: React.FC = () => {
           </button>
           <button
             type="button"
+            disabled={submitting}
             onClick={() => {
               setMode('signup');
               setError(null);
             }}
-            className={`h-9 rounded-lg transition-colors ${
+            className={`h-9 rounded-lg transition-colors disabled:opacity-50 ${
               mode === 'signup'
                 ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-muted)]'

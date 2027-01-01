@@ -36,6 +36,7 @@ export const TimerView: React.FC = () => {
     sessions,
     todayStudyBlocks,
     todayCustomBlocks,
+    completedFixedSubjects,
     selectedBlock,
     selectBlock,
     getSessionForBlock,
@@ -106,7 +107,7 @@ export const TimerView: React.FC = () => {
       : formatHours(block.durationHours, settings.language, settings.numerals);
 
   const isSelectedRunning = selectedSession?.status === 'active';
-  const isSelectedCompleted = Boolean(selectedSession?.completed) || selectedRemainingSeconds === 0;
+  const isSelectedCompleted = Boolean(selectedBlock && selectedRemainingSeconds === 0 && selectedBlock.durationSeconds > 0);
 
   const activeSubject = selectedBlock ? SUBJECTS[selectedBlock.subject] : null;
   const dialColor = !selectedBlock
@@ -123,9 +124,25 @@ export const TimerView: React.FC = () => {
     () => getNextExam(snapshot.nowMs, settings.timezoneLock),
     [snapshot.nowMs, settings.timezoneLock]
   );
+  const isNextExamLive = Boolean(
+    nextExamInfo && nextExamInfo.startMs <= snapshot.nowMs && nextExamInfo.endMs > snapshot.nowMs
+  );
   const nextExamCountdown = nextExamInfo
-    ? formatDurationDHMS(nextExamInfo.startMs, snapshot.nowMs, settings.language, settings.numerals)
+    ? formatDurationDHMS(
+        isNextExamLive ? nextExamInfo.endMs : nextExamInfo.startMs,
+        snapshot.nowMs,
+        settings.language,
+        settings.numerals
+      )
     : null;
+
+  const formatExtraDuration = (sec: number): string => {
+    const safe = Math.max(0, Math.round(sec));
+    if (safe < 60) {
+      return `${localizeDigits(safe, settings.numerals)}${isBn ? ' সে' : 's'}`;
+    }
+    return formatMinutesShort(safe / 60, settings.language, settings.numerals);
+  };
 
   const examBlockToday = snapshot.schedule.blocks.find((b) => b.kind === 'exam') ?? null;
 
@@ -371,7 +388,7 @@ export const TimerView: React.FC = () => {
                           ? 'টাইমার শুরু করো'
                           : 'Start Timer'}
                     </button>
-                  ) : (
+                  ) : completedFixedSubjects.includes(selectedBlock.subject) ? (
                     <button
                       onClick={() => openCustomForBlock(selectedBlock, true)}
                       disabled={isPreviewMode}
@@ -382,7 +399,7 @@ export const TimerView: React.FC = () => {
                         ? `আরও পড়ো (${activeSubject.shortBn})`
                         : `Study More (${activeSubject.shortEn} Custom)`}
                     </button>
-                  )}
+                  ) : null}
                 </div>
 
                 {isPreviewMode && (
@@ -435,7 +452,7 @@ export const TimerView: React.FC = () => {
                   <p className="text-xs text-[var(--text-muted)]">
                     {isBn
                       ? `নতুন দিনের রুটিন চালু হবে ${formatHMS(snapshot.secondsUntilMidnight, settings.numerals)} পর`
-                      : `Next day loads automatically at midnight BST · in ${formatHMS(snapshot.secondsUntilMidnight, settings.numerals)}`}
+                      : `Next day loads automatically at midnight ${settings.timezoneLock === 'Asia/Dhaka' ? 'BST' : 'local'} · in ${formatHMS(snapshot.secondsUntilMidnight, settings.numerals)}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap justify-end">
@@ -445,7 +462,7 @@ export const TimerView: React.FC = () => {
                   </span>
                   {totalTodayExtraSeconds > 0 && (
                     <span className="font-clock text-[11px] px-2 py-1 rounded-lg bg-emerald-500/12 text-emerald-500 border border-emerald-500/30 font-semibold">
-                      +{formatMinutesShort(totalTodayExtraSeconds / 60, settings.language, settings.numerals)}{' '}
+                      +{formatExtraDuration(totalTodayExtraSeconds)}{' '}
                       {isBn ? 'অতিরিক্ত' : 'extra'}
                     </span>
                   )}
@@ -517,7 +534,7 @@ export const TimerView: React.FC = () => {
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {!isPreviewMode && (
+                {!isPreviewMode && completedFixedSubjects.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setCustomModal({ open: true })}
@@ -538,19 +555,10 @@ export const TimerView: React.FC = () => {
             </div>
 
             {todayStudyBlocks.length === 0 ? (
-              <div className="rounded-xl card-inset p-5 text-center text-xs text-[var(--text-muted)] space-y-2">
-                <p>
-                  {isBn
-                    ? 'এই তারিখে PDF অনুযায়ী কোনো বিষয়ের ঘণ্টা বরাদ্দ নেই।'
-                    : 'No subject hours are allocated in the PDF for this date.'}
-                </p>
-                {!isPreviewMode && (
-                  <p className="text-[11px] text-amber-500">
-                    {isBn
-                      ? 'চাইলে উপরের "+ কাস্টম" বাটনে ক্লিক করে যেকোনো বিষয়ের টাইমার চালু করতে পারো।'
-                      : 'Use "+ Custom" above to run a custom timer under any subject.'}
-                  </p>
-                )}
+              <div className="rounded-xl card-inset p-5 text-center text-xs text-[var(--text-muted)]">
+                {isBn
+                  ? 'এই তারিখে PDF অনুযায়ী কোনো বিষয়ের ঘণ্টা বরাদ্দ নেই।'
+                  : 'No subject hours are allocated in the PDF for this date.'}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -561,7 +569,7 @@ export const TimerView: React.FC = () => {
                   const rem = Math.max(0, block.durationSeconds - logged);
                   const pct = Math.min(100, (logged / Math.max(1, block.durationSeconds)) * 100);
                   const isRunning = sess?.status === 'active';
-                  const isDone = Boolean(sess?.completed) || rem === 0;
+                  const isDone = rem === 0 && block.durationSeconds > 0;
                   const isSelected = selectedBlock?.id === block.id;
 
                   return (
@@ -571,7 +579,11 @@ export const TimerView: React.FC = () => {
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') selectBlock(block.id);
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          selectBlock(block.id);
+                        }
                       }}
                       className={`rounded-2xl border p-4 transition-all space-y-2.5 ${
                         isSelected
@@ -612,28 +624,6 @@ export const TimerView: React.FC = () => {
                           >
                             {formatHours(block.durationHours, settings.language, settings.numerals)}
                           </span>
-                          {!isPreviewMode && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openCustomForBlock(block, isDone);
-                              }}
-                              className="w-7 h-7 rounded-lg card-surface hover:border-amber-500/50 hover:text-amber-500 flex items-center justify-center transition-colors"
-                              title={
-                                isBn
-                                  ? `${meta.shortBn}-এ কাস্টম টাইমার চালু করো`
-                                  : `Start custom timer for ${meta.shortEn}`
-                              }
-                              aria-label={
-                                isBn
-                                  ? `${meta.nameBn}-এর জন্য কাস্টম টাইমার`
-                                  : `Custom timer for ${meta.nameEn}`
-                              }
-                            >
-                              <PlusCircle className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           {!isDone && !isPreviewMode && (
                             <button
                               type="button"
@@ -727,7 +717,7 @@ export const TimerView: React.FC = () => {
                     {isBn ? 'কাস্টম / অতিরিক্ত টাইমার' : 'Custom Extra Timers'}
                   </span>
                   <span className="font-clock text-[11px] text-emerald-500 font-semibold">
-                    +{formatMinutesShort(totalTodayExtraSeconds / 60, settings.language, settings.numerals)}
+                    +{formatExtraDuration(totalTodayExtraSeconds)}
                   </span>
                 </div>
 
@@ -739,7 +729,8 @@ export const TimerView: React.FC = () => {
                     const rem = Math.max(0, block.durationSeconds - logged);
                     const pct = Math.min(100, (logged / Math.max(1, block.durationSeconds)) * 100);
                     const isRunning = sess?.status === 'active';
-                    const isDone = Boolean(sess?.completed) || rem === 0;
+                    const isDone = rem === 0 && block.durationSeconds > 0;
+                    const isUnlocked = completedFixedSubjects.includes(block.subject);
                     const isSelected = selectedBlock?.id === block.id;
 
                     return (
@@ -749,7 +740,11 @@ export const TimerView: React.FC = () => {
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') selectBlock(block.id);
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            selectBlock(block.id);
+                          }
                         }}
                         className={`rounded-2xl border p-3.5 transition-all space-y-2 ${
                           isSelected
@@ -791,7 +786,7 @@ export const TimerView: React.FC = () => {
                             >
                               {formatBlockDuration(block)}
                             </span>
-                            {!isDone && !isPreviewMode && (
+                            {!isDone && !isPreviewMode && (isRunning || isUnlocked) && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -869,14 +864,21 @@ export const TimerView: React.FC = () => {
               />
               <div className="flex items-start justify-between gap-2 mb-3">
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
-                    {nextExamInfo.exam.type === 'theory'
-                      ? isBn
-                        ? 'পরবর্তী থিওরি পরীক্ষা'
-                        : 'Next Theory Exam'
-                      : isBn
-                        ? 'পরবর্তী ব্যবহারিক পরীক্ষা'
-                        : 'Next Practical / Oral'}
+                  <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--text-muted)] flex items-center gap-2">
+                    <span>
+                      {nextExamInfo.exam.type === 'theory'
+                        ? isBn
+                          ? 'পরবর্তী থিওরি পরীক্ষা'
+                          : 'Next Theory Exam'
+                        : isBn
+                          ? 'পরবর্তী ব্যবহারিক পরীক্ষা'
+                          : 'Next Practical / Oral'}
+                    </span>
+                    {isNextExamLive && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold">
+                        {isBn ? 'চলছে' : 'LIVE'}
+                      </span>
+                    )}
                   </div>
                   <div className="text-lg font-bold mt-0.5">
                     {isBn ? nextExamInfo.exam.titleBn : nextExamInfo.exam.titleEn}

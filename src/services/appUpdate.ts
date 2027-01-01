@@ -28,18 +28,51 @@ export function isAndroidNativeApp(): boolean {
   return Boolean(cap?.isNativePlatform?.());
 }
 
+const ALLOWED_APK_PREFIX = 'https://github.com/rqkeebhasan-png/routine/';
+
 /**
- * Compares semantic versions (e.g. "1.2.1" > "1.2.0").
+ * Compares semantic versions (e.g. "1.2.1" > "1.2.0", "v2.0.0" > "1.2.0", "1.2.0-beta.1" < "1.2.0").
  */
 export function compareSemver(a: string, b: string): number {
-  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const da = pa[i] ?? 0;
-    const db = pb[i] ?? 0;
+  const split = (raw: string) => {
+    const cleaned = raw.trim().replace(/^[vV]/, '');
+    const [corePart, prePart = ''] = cleaned.split('-', 2);
+    const core = corePart.split('.').map((n) => parseInt(n, 10) || 0);
+    const pre = prePart ? prePart.split('.') : [];
+    return { core, pre };
+  };
+
+  const pa = split(a);
+  const pb = split(b);
+  const coreLen = Math.max(pa.core.length, pb.core.length);
+  for (let i = 0; i < coreLen; i++) {
+    const da = pa.core[i] ?? 0;
+    const db = pb.core[i] ?? 0;
     if (da > db) return 1;
     if (da < db) return -1;
+  }
+
+  // Prerelease versions have lower precedence than the stable release
+  if (pa.pre.length === 0 && pb.pre.length > 0) return 1;
+  if (pa.pre.length > 0 && pb.pre.length === 0) return -1;
+  const preLen = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < preLen; i++) {
+    const ia = pa.pre[i];
+    const ib = pb.pre[i];
+    if (ia === undefined) return -1;
+    if (ib === undefined) return 1;
+    const na = /^\d+$/.test(ia) ? Number(ia) : null;
+    const nb = /^\d+$/.test(ib) ? Number(ib) : null;
+    if (na !== null && nb !== null) {
+      if (na > nb) return 1;
+      if (na < nb) return -1;
+    } else if (na !== null) {
+      return -1;
+    } else if (nb !== null) {
+      return 1;
+    } else if (ia !== ib) {
+      return ia > ib ? 1 : -1;
+    }
   }
   return 0;
 }
@@ -53,8 +86,9 @@ export function isNewerVersion(
   localVersion: string,
   remoteVersion: string
 ): boolean {
-  if (compareSemver(remoteVersion, localVersion) > 0) return true;
-  if (compareSemver(remoteVersion, localVersion) === 0 && remoteBuild > localBuild) {
+  const cmp = compareSemver(remoteVersion, localVersion);
+  if (cmp > 0) return true;
+  if (cmp === 0 && Number.isFinite(remoteBuild) && Number.isFinite(localBuild) && remoteBuild > localBuild) {
     return true;
   }
   return false;
@@ -67,25 +101,32 @@ export interface UpdateCheckResult {
 }
 
 /**
- * Checks the live GitHub Pages version.json manifest with cache busting.
+ * Checks the live GitHub Pages version.json manifest with cache busting and timeout.
  */
 export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? window.setTimeout(() => controller.abort(), 10_000) : null;
   try {
     const url = `${VERSION_MANIFEST_URL}?t=${Date.now()}`;
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await fetch(url, {
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
     if (!res.ok) {
-      return { hasUpdate: false, manifest: null };
+      return { hasUpdate: false, manifest: null, error: `HTTP ${res.status}` };
     }
     const manifest = (await res.json()) as Partial<AppVersionManifest>;
     if (!manifest || typeof manifest.version !== 'string') {
-      return { hasUpdate: false, manifest: null };
+      return { hasUpdate: false, manifest: null, error: 'Invalid version manifest' };
     }
+    const rawBuild = Number(manifest.buildNumber);
+    const buildNumber = Number.isInteger(rawBuild) && rawBuild > 0 ? rawBuild : 1;
     const normalized: AppVersionManifest = {
       version: manifest.version,
-      buildNumber: Number(manifest.buildNumber ?? 1),
+      buildNumber,
       publishedAt: String(manifest.publishedAt ?? ''),
       apkUrl:
-        typeof manifest.apkUrl === 'string' && manifest.apkUrl.startsWith('https://')
+        typeof manifest.apkUrl === 'string' && manifest.apkUrl.startsWith(ALLOWED_APK_PREFIX)
           ? manifest.apkUrl
           : DEFAULT_APK_DOWNLOAD_URL,
       releaseNotes: typeof manifest.releaseNotes === 'string' ? manifest.releaseNotes : undefined,
@@ -103,6 +144,8 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
       manifest: null,
       error: err instanceof Error ? err.message : 'Update check failed',
     };
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
   }
 }
 
@@ -113,7 +156,10 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
 export function triggerAppUpdate(manifest: AppVersionManifest): void {
   if (isAndroidNativeApp()) {
     const a = document.createElement('a');
-    a.href = manifest.apkUrl || DEFAULT_APK_DOWNLOAD_URL;
+    a.href =
+      manifest.apkUrl && manifest.apkUrl.startsWith(ALLOWED_APK_PREFIX)
+        ? manifest.apkUrl
+        : DEFAULT_APK_DOWNLOAD_URL;
     a.target = '_system';
     a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
@@ -121,5 +167,9 @@ export function triggerAppUpdate(manifest: AppVersionManifest): void {
     document.body.removeChild(a);
     return;
   }
-  window.location.reload();
+  fetch(window.location.href, { cache: 'reload' })
+    .catch(() => {})
+    .finally(() => {
+      window.location.reload();
+    });
 }

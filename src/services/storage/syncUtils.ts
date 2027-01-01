@@ -62,47 +62,100 @@ function toMs(iso?: string): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+function isFixedBlockSession(s: StudySessionRecord): boolean {
+  return !s.id.startsWith('manual_') && !s.id.startsWith('custom_');
+}
+
+function mergeTwoSessions(a: StudySessionRecord, b: StudySessionRecord, preferredId?: string): StudySessionRecord {
+  const aNewer = toMs(a.lastUpdatedAt) >= toMs(b.lastUpdatedAt);
+  const winner = aNewer ? a : b;
+  const focusedSeconds = Math.max(a.focusedSeconds, b.focusedSeconds);
+  const missedSeconds = Math.max(a.missedSeconds, b.missedSeconds);
+  const cyclesCompleted = Math.max(a.cyclesCompleted, b.cyclesCompleted);
+  const targetSec = winner.plannedMinutes * 60;
+
+  let completed: boolean;
+  let status: StudySessionRecord['status'];
+  if (targetSec > 0 && focusedSeconds >= targetSec) {
+    completed = true;
+    status = 'completed';
+  } else {
+    // Respect the newer record's completion/status when target increased or session restarted
+    completed = winner.completed && (targetSec <= 0 || focusedSeconds >= targetSec);
+    status = completed ? 'completed' : winner.status === 'completed' ? 'paused' : winner.status;
+  }
+
+  return {
+    ...winner,
+    id: preferredId ?? winner.id,
+    focusedSeconds,
+    missedSeconds,
+    cyclesCompleted,
+    completed,
+    status,
+    syncStatus: winner.syncStatus,
+  };
+}
+
 /**
- * Merges local & remote study sessions by `id`, preserving maximum logged focus seconds
- * across devices so offline study time is never lost.
+ * Merges local & remote study sessions, preserving maximum logged focus seconds
+ * across devices and deduplicating offline-created fixed block duplicates sharing
+ * the same (dateKey, blockId, subject).
  */
 export function mergeSessions(
   local: StudySessionRecord[],
   remote: StudySessionRecord[]
 ): StudySessionRecord[] {
-  const map = new Map<string, StudySessionRecord>();
+  const byId = new Map<string, StudySessionRecord>();
 
   for (const r of remote) {
-    map.set(r.id, { ...r, syncStatus: 'synced' });
+    byId.set(r.id, { ...r, syncStatus: 'synced' });
   }
 
   for (const l of local) {
-    const existing = map.get(l.id);
+    const existing = byId.get(l.id);
     if (!existing) {
-      map.set(l.id, l);
+      byId.set(l.id, l);
       continue;
     }
-    const localNewer = toMs(l.lastUpdatedAt) >= toMs(existing.lastUpdatedAt);
-    const winner = localNewer ? l : existing;
-    map.set(l.id, {
-      ...winner,
-      focusedSeconds: Math.max(l.focusedSeconds, existing.focusedSeconds),
-      missedSeconds: Math.max(l.missedSeconds, existing.missedSeconds),
-      cyclesCompleted: Math.max(l.cyclesCompleted, existing.cyclesCompleted),
-      completed: l.completed || existing.completed,
-      status: l.completed || existing.completed ? 'completed' : winner.status,
-      syncStatus: localNewer ? l.syncStatus : 'synced',
-    });
+    byId.set(l.id, mergeTwoSessions(l, existing, l.id));
   }
 
-  return Array.from(map.values()).sort(
-    (a, b) => toMs(b.lastUpdatedAt) - toMs(a.lastUpdatedAt)
-  );
+  // Deduplicate fixed block sessions created on separate devices offline
+  const fixedByTuple = new Map<string, StudySessionRecord>();
+  const result: StudySessionRecord[] = [];
+
+  for (const s of byId.values()) {
+    if (!isFixedBlockSession(s)) {
+      result.push(s);
+      continue;
+    }
+    const tupleKey = `${s.dateKey}::${s.blockId}::${s.subject}`;
+    const existing = fixedByTuple.get(tupleKey);
+    if (!existing) {
+      fixedByTuple.set(tupleKey, s);
+      continue;
+    }
+    const canonicalId = `blk_${s.dateKey}_${s.blockId}_${s.subject}`;
+    const preferredId =
+      existing.id === canonicalId || s.id === canonicalId
+        ? canonicalId
+        : existing.id < s.id
+          ? existing.id
+          : s.id;
+    fixedByTuple.set(tupleKey, mergeTwoSessions(existing, s, preferredId));
+  }
+
+  for (const fixed of fixedByTuple.values()) {
+    result.push(fixed);
+  }
+
+  return result.sort((a, b) => toMs(b.lastUpdatedAt) - toMs(a.lastUpdatedAt));
 }
 
 /**
  * Merges immutable timer activity intervals by `id`, keeping max durationSeconds
- * and latest endAt across devices.
+ * and latest endAt across devices without prematurely killing active intervals.
  */
 export function mergeIntervals(
   local: TimerInterval[],
@@ -118,13 +171,22 @@ export function mergeIntervals(
       map.set(l.id, l);
       continue;
     }
+    const lEnd = toMs(l.endAt);
+    const rEnd = toMs(existing.endAt);
     const localLonger = l.durationSeconds >= existing.durationSeconds;
     const winner = localLonger ? l : existing;
+    const isActive =
+      lEnd !== rEnd
+        ? (lEnd > rEnd ? l.isActive : existing.isActive)
+        : l.durationSeconds !== existing.durationSeconds
+          ? (l.durationSeconds > existing.durationSeconds ? l.isActive : existing.isActive)
+          : l.isActive && existing.isActive;
+
     map.set(l.id, {
       ...winner,
       durationSeconds: Math.max(l.durationSeconds, existing.durationSeconds),
-      endAt: toMs(l.endAt) >= toMs(existing.endAt) ? l.endAt : existing.endAt,
-      isActive: l.isActive && existing.isActive,
+      endAt: lEnd >= rEnd ? l.endAt : existing.endAt,
+      isActive,
       syncStatus: localLonger ? l.syncStatus : 'synced',
     });
   }

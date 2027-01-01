@@ -166,6 +166,7 @@ export interface ExamOffsetMap {
   [dateKey: string]: {
     recoveryStartMinutes: number;
     recoveryDurationMinutes: number;
+    updatedAt?: string;
   };
 }
 

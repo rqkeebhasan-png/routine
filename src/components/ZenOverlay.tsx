@@ -13,6 +13,7 @@ export const ZenOverlay: React.FC = () => {
     settings,
     updateSettings,
     selectedBlock,
+    completedFixedSubjects,
     selectedSession,
     selectedElapsedSeconds,
     selectedRemainingSeconds,
@@ -23,8 +24,15 @@ export const ZenOverlay: React.FC = () => {
     isPreviewMode,
   } = useApp();
 
+  // Exit zenMode automatically if selectedBlock becomes null (e.g. midnight rollover or data reset)
   useEffect(() => {
-    if (!zenMode) return;
+    if (zenMode && !selectedBlock) {
+      setZenMode(false);
+    }
+  }, [zenMode, selectedBlock, setZenMode]);
+
+  useEffect(() => {
+    if (!zenMode || !selectedBlock) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
@@ -35,14 +43,16 @@ export const ZenOverlay: React.FC = () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [zenMode, setZenMode]);
+  }, [zenMode, selectedBlock, setZenMode]);
 
   if (!zenMode || !selectedBlock) return null;
 
   const isBn = settings.language === 'bn';
   const subj = SUBJECTS[selectedBlock.subject];
   const isRunning = selectedSession?.status === 'active';
-  const isCompleted = Boolean(selectedSession?.completed) || selectedRemainingSeconds === 0;
+  const isCompleted = selectedRemainingSeconds === 0 && selectedBlock.durationSeconds > 0;
+  const canStartCustom =
+    !selectedBlock.isCustom || completedFixedSubjects.includes(selectedBlock.subject);
   const color = isCompleted
     ? '#10B981'
     : isRunning && selectedRhythm.kind === 'break'
@@ -50,7 +60,7 @@ export const ZenOverlay: React.FC = () => {
       : subj.color;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#080A0D] text-[#F3F4F6] flex flex-col justify-between px-5 sm:px-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] select-none overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#080A0D] text-[#F3F4F6] flex flex-col justify-between gap-4 px-5 sm:px-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] select-none overflow-y-auto">
       <div
         className="pointer-events-none fixed inset-0 opacity-20 transition-colors duration-700"
         style={{
@@ -131,7 +141,7 @@ export const ZenOverlay: React.FC = () => {
           </div>
         </div>
 
-        <div className="w-full max-w-[300px] sm:max-w-[360px]">
+        <div className="w-full max-w-[min(300px,55dvh)] sm:max-w-[min(360px,58dvh)]">
           <PrecisionDial
             size={360}
             outerProgress={selectedProgress}
@@ -156,35 +166,32 @@ export const ZenOverlay: React.FC = () => {
       </div>
 
       {/* Bottom Action */}
-      <div className="relative flex justify-center">
-        {!isCompleted && (
-          <>
-            {isRunning ? (
-              <button
-                onClick={() => pauseBlock(selectedBlock)}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-medium transition-colors"
-              >
-                <Pause className="w-4 h-4" />
-                {isBn ? 'পজ করো' : 'Pause Timer'}
-              </button>
-            ) : (
-              <button
-                onClick={() => startBlock(selectedBlock)}
-                disabled={isPreviewMode}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition-colors"
-              >
-                <Play className="w-4 h-4" />
-                {selectedElapsedSeconds > 0
-                  ? isBn
-                    ? 'পুনরায় শুরু'
-                    : 'Resume Timer'
-                  : isBn
-                    ? 'শুরু করো'
-                    : 'Start Timer'}
-              </button>
-            )}
-          </>
-        )}
+      <div className="relative flex justify-center shrink-0">
+        {isRunning ? (
+          <button
+            onClick={() => pauseBlock(selectedBlock)}
+            disabled={isPreviewMode}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-white/10 hover:bg-white/15 disabled:opacity-50 border border-white/15 text-sm font-medium transition-colors"
+          >
+            <Pause className="w-4 h-4" />
+            {isBn ? 'পজ করো' : 'Pause Timer'}
+          </button>
+        ) : !isCompleted && canStartCustom ? (
+          <button
+            onClick={() => startBlock(selectedBlock)}
+            disabled={isPreviewMode}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition-colors"
+          >
+            <Play className="w-4 h-4" />
+            {selectedElapsedSeconds > 0
+              ? isBn
+                ? 'পুনরায় শুরু'
+                : 'Resume Timer'
+              : isBn
+                ? 'শুরু করো'
+                : 'Start Timer'}
+          </button>
+        ) : null}
       </div>
     </div>
   );

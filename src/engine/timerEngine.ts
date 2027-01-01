@@ -12,7 +12,9 @@ import type {
   ExamOffsetMap,
   RhythmCycleState,
   RoutinePhase,
+  StudySessionRecord,
   SubjectBlock,
+  SubjectCode,
   TimerClockSnapshot,
 } from '../types';
 
@@ -53,6 +55,14 @@ export function getClockParts(
   };
 }
 
+export function isValidDateKey(dateKey: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 /**
  * Converts a YYYY-MM-DD + minutesOfDay to epoch ms in the configured timezone.
  */
@@ -63,18 +73,16 @@ export function toEpochMs(
 ): number {
   const [y, m, d] = dateKey.split('-').map(Number);
   const totalSec = Math.round(minutesOfDay * 60);
-  const hh = Math.floor(totalSec / 3600);
-  const mm = Math.floor((totalSec % 3600) / 60);
-  const ss = totalSec % 60;
   if (timezoneLock === 'Asia/Dhaka') {
-    return Date.UTC(y, m - 1, d, hh, mm, ss) - DHAKA_OFFSET_MINUTES * 60_000;
+    return Date.UTC(y, m - 1, d, 0, 0, totalSec) - DHAKA_OFFSET_MINUTES * 60_000;
   }
-  return new Date(y, m - 1, d, hh, mm, ss).getTime();
+  return new Date(y, m - 1, d, 0, 0, totalSec).getTime();
 }
 
 export function addDaysToDateKey(dateKey: string, days: number): string {
+  if (!isValidDateKey(dateKey) || !Number.isFinite(days)) return dateKey;
   const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const dt = new Date(Date.UTC(y, m - 1, d + Math.trunc(days)));
   const yy = dt.getUTCFullYear();
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(dt.getUTCDate()).padStart(2, '0');
@@ -349,15 +357,57 @@ export function getDateRangeKeys(startDate: string, endDate: string): string[] {
 }
 
 /**
+ * Returns subjects whose scheduled fixed main timer block for `dateKey` is completed.
+ * Completion is computed from total logged seconds (fixed session + manual offline entries)
+ * against the block's current target duration so expanding a recovery block re-locks cleanly.
+ */
+export function getCompletedFixedSubjects(
+  dateKey: string,
+  fixedBlocks: SubjectBlock[],
+  sessions: StudySessionRecord[]
+): SubjectCode[] {
+  const completed: SubjectCode[] = [];
+  for (const block of fixedBlocks) {
+    if (block.kind !== 'study' || block.isCustom) continue;
+    const fixedSec = sessions
+      .filter(
+        (s) =>
+          s.dateKey === dateKey &&
+          s.blockId === block.id &&
+          s.subject === block.subject &&
+          !s.id.startsWith('manual_') &&
+          !s.id.startsWith('custom_')
+      )
+      .reduce((max, s) => Math.max(max, Number.isFinite(s.focusedSeconds) ? s.focusedSeconds : 0), 0);
+    const manualSec = sessions
+      .filter(
+        (s) =>
+          s.id.startsWith('manual_') &&
+          s.dateKey === dateKey &&
+          s.subject === block.subject
+      )
+      .reduce((acc, s) => acc + (Number.isFinite(s.focusedSeconds) ? s.focusedSeconds : 0), 0);
+    const totalSec = fixedSec + manualSec;
+    if (totalSec >= block.durationSeconds && block.durationSeconds > 0) {
+      if (!completed.includes(block.subject)) {
+        completed.push(block.subject);
+      }
+    }
+  }
+  return completed;
+}
+
+/**
  * Determines which exam is next relative to `nowMs`.
+ * Exam start/end times are always defined in Asia/Dhaka (UTC+6).
  */
 export function getNextExam(
   nowMs: number,
-  timezoneLock: 'Asia/Dhaka' | 'local'
+  _timezoneLock: 'Asia/Dhaka' | 'local' = 'Asia/Dhaka'
 ): { exam: (typeof ALL_EXAMS)[number]; startMs: number; endMs: number } | null {
   for (const exam of ALL_EXAMS) {
-    const startMs = toEpochMs(exam.date, exam.startMinutes, timezoneLock);
-    const endMs = toEpochMs(exam.date, exam.endMinutes, timezoneLock);
+    const startMs = toEpochMs(exam.date, exam.startMinutes, 'Asia/Dhaka');
+    const endMs = toEpochMs(exam.date, exam.endMinutes, 'Asia/Dhaka');
     if (endMs > nowMs) {
       return { exam, startMs, endMs };
     }

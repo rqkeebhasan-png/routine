@@ -13,6 +13,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { CURRENT_APP_VERSION } from '../services/appUpdate';
 import type { ViewRoute } from '../types';
 import { formatDateKey, formatWallClockSeconds } from '../utils/format';
 
@@ -213,7 +214,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     : 'Sign in to sync'}
               </span>
             </span>
-            <span className="font-clock shrink-0 ml-1">v1.2</span>
+            <span className="font-clock shrink-0 ml-1">v{CURRENT_APP_VERSION}</span>
           </button>
         </div>
       </aside>

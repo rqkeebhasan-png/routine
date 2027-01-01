@@ -8,12 +8,16 @@ export function localizeDigits(value: string | number, numerals: NumeralSystem):
   return str.replace(/\d/g, (d) => BENGALI_DIGITS[Number(d)] ?? d);
 }
 
+function finiteOrZero(n: number): number {
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function pad2(n: number): string {
-  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+  return String(Math.max(0, Math.floor(finiteOrZero(n)))).padStart(2, '0');
 }
 
 export function formatHMS(totalSeconds: number, numerals: NumeralSystem = 'latn'): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const clamped = Math.max(0, Math.floor(finiteOrZero(totalSeconds)));
   const h = Math.floor(clamped / 3600);
   const m = Math.floor((clamped % 3600) / 60);
   const s = clamped % 60;
@@ -21,7 +25,7 @@ export function formatHMS(totalSeconds: number, numerals: NumeralSystem = 'latn'
 }
 
 export function formatMS(totalSeconds: number, numerals: NumeralSystem = 'latn'): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const clamped = Math.max(0, Math.floor(finiteOrZero(totalSeconds)));
   const m = Math.floor(clamped / 60);
   const s = clamped % 60;
   return localizeDigits(`${pad2(m)}:${pad2(s)}`, numerals);
@@ -32,7 +36,7 @@ export function formatClock12(
   lang: Language,
   numerals: NumeralSystem
 ): string {
-  const wrapped = ((Math.floor(minutesOfDay) % 1440) + 1440) % 1440;
+  const wrapped = ((Math.floor(finiteOrZero(minutesOfDay)) % 1440) + 1440) % 1440;
   const h24 = Math.floor(wrapped / 60);
   const m = wrapped % 60;
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
@@ -62,14 +66,16 @@ export function formatRange12(
   lang: Language,
   numerals: NumeralSystem
 ): string {
+  const wrappedStart = ((Math.floor(finiteOrZero(startMinutes)) % 1440) + 1440) % 1440;
+  const wrappedEnd = ((Math.floor(finiteOrZero(endMinutes)) % 1440) + 1440) % 1440;
   if (lang === 'bn') {
-    const startH = Math.floor(startMinutes / 60) % 12 || 12;
-    const endH = Math.floor(endMinutes / 60) % 12 || 12;
-    const s = `${startH}:${pad2(startMinutes % 60)}`;
-    const e = `${endH}:${pad2(endMinutes % 60)}`;
+    const startH = Math.floor(wrappedStart / 60) % 12 || 12;
+    const endH = Math.floor(wrappedEnd / 60) % 12 || 12;
+    const s = `${startH}:${pad2(wrappedStart % 60)}`;
+    const e = `${endH}:${pad2(wrappedEnd % 60)}`;
     return localizeDigits(`${s}–${e}`, numerals);
   }
-  return `${formatClock12(startMinutes, 'en', numerals)} – ${formatClock12(endMinutes, 'en', numerals)}`;
+  return `${formatClock12(wrappedStart, 'en', numerals)} – ${formatClock12(wrappedEnd, 'en', numerals)}`;
 }
 
 export function formatWallClockSeconds(
@@ -77,7 +83,7 @@ export function formatWallClockSeconds(
   lang: Language,
   numerals: NumeralSystem
 ): string {
-  const wrapped = ((Math.floor(secondsOfDay) % 86400) + 86400) % 86400;
+  const wrapped = ((Math.floor(finiteOrZero(secondsOfDay)) % 86400) + 86400) % 86400;
   const h24 = Math.floor(wrapped / 3600);
   const m = Math.floor((wrapped % 3600) / 60);
   const s = wrapped % 60;
@@ -102,7 +108,8 @@ export function formatWallClockSeconds(
 }
 
 export function formatHours(hours: number, lang: Language, numerals: NumeralSystem): string {
-  const formatted = Number.isInteger(hours) ? String(hours) : hours.toFixed(1);
+  const safe = Math.max(0, finiteOrZero(hours));
+  const formatted = Number.isInteger(safe) ? String(safe) : safe.toFixed(1);
   return `${localizeDigits(formatted, numerals)}${lang === 'bn' ? ' ঘণ্টা' : 'h'}`;
 }
 
@@ -111,7 +118,7 @@ export function formatMinutesShort(
   lang: Language,
   numerals: NumeralSystem
 ): string {
-  const total = Math.max(0, Math.round(minutes));
+  const total = Math.max(0, Math.round(finiteOrZero(minutes)));
   const h = Math.floor(total / 60);
   const m = total % 60;
   if (h === 0) return `${localizeDigits(m, numerals)}${lang === 'bn' ? ' মি' : 'm'}`;
@@ -143,9 +150,13 @@ export function formatDateKey(
   numerals: NumeralSystem,
   options?: { withWeekday?: boolean; withYear?: boolean }
 ): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey;
   const [y, m, d] = dateKey.split('-').map(Number);
-  if (!y || !m || !d) return dateKey;
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return dateKey;
   const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return dateKey;
+  }
   const weekday = lang === 'bn' ? WEEKDAYS_BN[dt.getUTCDay()] : WEEKDAYS_EN[dt.getUTCDay()];
   const month = lang === 'bn' ? MONTHS_BN[m - 1] : MONTHS_EN[m - 1];
   const dayStr = localizeDigits(d, numerals);
@@ -167,6 +178,16 @@ export function formatDurationDHMS(
   seconds: number;
   compact: string;
 } {
+  if (!Number.isFinite(targetMs) || !Number.isFinite(nowMs)) {
+    return {
+      isPast: true,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      compact: lang === 'bn' ? 'সম্পন্ন' : 'Started / Done',
+    };
+  }
   const diff = targetMs - nowMs;
   if (diff <= 0) {
     return {
@@ -187,9 +208,9 @@ export function formatDurationDHMS(
     days > 0
       ? lang === 'bn'
         ? `${localizeDigits(days, numerals)} দিন ${localizeDigits(hours, numerals)} ঘ`
-        : `${days}d ${hours}h`
+        : `${localizeDigits(days, numerals)}d ${localizeDigits(hours, numerals)}h`
       : lang === 'bn'
         ? `${localizeDigits(hours, numerals)} ঘ ${localizeDigits(minutes, numerals)} মি`
-        : `${hours}h ${minutes}m`;
+        : `${localizeDigits(hours, numerals)}h ${localizeDigits(minutes, numerals)}m`;
   return { isPast: false, days, hours, minutes, seconds, compact };
 }

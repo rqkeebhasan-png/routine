@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDaysToDateKey,
   computeClockSnapshot,
+  getCompletedFixedSubjects,
+  getNextExam,
   getRhythmCycleState,
+  isValidDateKey,
   resolveDailySchedule,
   toEpochMs,
 } from './timerEngine';
+import type { StudySessionRecord } from '../types';
 
 describe('dynamic day-by-day continuous subject blocks (PDF truth)', () => {
   it('Jan 1 – Jan 3: exactly 2 continuous blocks (CHE 7h, CIT 3h); Dec 31 unscheduled', () => {
@@ -141,5 +146,117 @@ describe('getRhythmCycleState', () => {
     expect(getRhythmCycleState(0)).toMatchObject({ round: 1, kind: 'focus', cycleRemainingSeconds: 3000 });
     expect(getRhythmCycleState(3100)).toMatchObject({ round: 1, kind: 'break', cycleRemainingSeconds: 500 });
     expect(getRhythmCycleState(3600)).toMatchObject({ round: 2, kind: 'focus', cycleRemainingSeconds: 3000 });
+  });
+});
+
+describe('getCompletedFixedSubjects', () => {
+  const jan1Blocks = resolveDailySchedule('2027-01-01').blocks.filter((b) => b.kind === 'study');
+  const baseSession: StudySessionRecord = {
+    id: 'blk_che',
+    dateKey: '2027-01-01',
+    blockId: 'primary',
+    subject: 'CHE',
+    plannedMinutes: 420,
+    focusedSeconds: 3600,
+    missedSeconds: 0,
+    cyclesCompleted: 1,
+    checkedInAt: '2027-01-01T02:00:00.000Z',
+    lastUpdatedAt: '2027-01-01T03:00:00.000Z',
+    completed: false,
+    status: 'paused',
+    syncStatus: 'local',
+  };
+
+  it('keeps subjects locked while fixed main timer is incomplete (even if a custom session completed)', () => {
+    const customDone: StudySessionRecord = {
+      ...baseSession,
+      id: 'custom_che_1',
+      plannedMinutes: 30,
+      focusedSeconds: 1800,
+      completed: true,
+      status: 'completed',
+    };
+    expect(getCompletedFixedSubjects('2027-01-01', jan1Blocks, [baseSession, customDone])).toEqual([]);
+  });
+
+  it('unlocks only the subject whose fixed main timer is completed (direct or with manual offline time)', () => {
+    const cheDone: StudySessionRecord = {
+      ...baseSession,
+      focusedSeconds: 25200,
+      completed: true,
+      status: 'completed',
+    };
+    expect(getCompletedFixedSubjects('2027-01-01', jan1Blocks, [cheDone])).toEqual(['CHE']);
+
+    const citPartial: StudySessionRecord = {
+      ...baseSession,
+      id: 'blk_cit',
+      blockId: 'secondary',
+      subject: 'CIT',
+      plannedMinutes: 180,
+      focusedSeconds: 7200,
+      completed: false,
+      status: 'paused',
+    };
+    const citManual: StudySessionRecord = {
+      ...baseSession,
+      id: 'manual_cit',
+      blockId: 'secondary',
+      subject: 'CIT',
+      plannedMinutes: 60,
+      focusedSeconds: 3600,
+      completed: true,
+      status: 'completed',
+    };
+    expect(
+      getCompletedFixedSubjects('2027-01-01', jan1Blocks, [baseSession, citPartial, citManual])
+    ).toEqual(['CIT']);
+  });
+
+  it('returns empty list on days with no scheduled study blocks', () => {
+    expect(getCompletedFixedSubjects('2026-12-31', [], [baseSession])).toEqual([]);
+  });
+
+  it('re-locks a recovery block when duration expands above logged seconds even with stale completed=true', () => {
+    const jan4Blocks5h = resolveDailySchedule('2027-01-04', {
+      examOffsets: { '2027-01-04': { recoveryStartMinutes: 900, recoveryDurationMinutes: 300 } },
+    }).blocks.filter((b) => b.kind === 'study');
+    const old4hDone: StudySessionRecord = {
+      ...baseSession,
+      id: 'blk_2027-01-04_recovery_EEE',
+      dateKey: '2027-01-04',
+      blockId: 'recovery',
+      subject: 'EEE',
+      plannedMinutes: 240,
+      focusedSeconds: 14400,
+      completed: true,
+      status: 'completed',
+    };
+    expect(getCompletedFixedSubjects('2027-01-04', jan4Blocks5h, [old4hDone])).toEqual([]);
+  });
+});
+
+describe('date & exam clock helpers', () => {
+  it('handles negative minutesOfDay accurately in toEpochMs', () => {
+    const dec31 = toEpochMs('2027-01-01', -1, 'Asia/Dhaka');
+    const expected = toEpochMs('2026-12-31', 23 * 60 + 59, 'Asia/Dhaka');
+    expect(dec31).toBe(expected);
+  });
+
+  it('validates date keys and guards addDaysToDateKey against empty/invalid inputs', () => {
+    expect(isValidDateKey('2027-01-15')).toBe(true);
+    expect(isValidDateKey('2027-02-31')).toBe(false);
+    expect(isValidDateKey('')).toBe(false);
+    expect(addDaysToDateKey('', 1)).toBe('');
+    expect(addDaysToDateKey('2027-01-31', 1)).toBe('2027-02-01');
+  });
+
+  it('always evaluates exam times in Asia/Dhaka regardless of timezoneLock', () => {
+    const duringCheExamMs = toEpochMs('2027-01-04', 10 * 60 + 30, 'Asia/Dhaka');
+    const nextBst = getNextExam(duringCheExamMs, 'Asia/Dhaka');
+    const nextLocal = getNextExam(duringCheExamMs, 'local');
+    expect(nextBst?.exam.subjectCode).toBe('CHE');
+    expect(nextLocal?.startMs).toBe(nextBst?.startMs);
+    expect(nextLocal?.endMs).toBe(nextBst?.endMs);
   });
 });

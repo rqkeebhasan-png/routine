@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Flame, Lock, Plus, Target, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { CORE_STUDY_SUBJECTS, ROUTINE_PHASES, SUBJECTS } from '../data/studyPlan';
-import { getDateRangeKeys } from '../engine/timerEngine';
+import { CORE_STUDY_SUBJECTS, SUBJECTS } from '../data/studyPlan';
+import { getDateRangeKeys, isValidDateKey, resolveDailySchedule } from '../engine/timerEngine';
 import type { StudySessionRecord, SubjectCode } from '../types';
 import {
   formatDateKey,
@@ -12,27 +12,41 @@ import {
 import { ActivityTimelineCard } from './ActivityTimelineCard';
 
 export const AnalyticsView: React.FC = () => {
-  const { settings, snapshot, sessions, addManualSession } = useApp();
+  const { settings, snapshot, sessions, examOffsets, addManualSession } = useApp();
   const isBn = settings.language === 'bn';
 
   const [manualDate, setManualDate] = useState(snapshot.dateKey);
   const [manualSubject, setManualSubject] = useState<SubjectCode>('CHE');
-  const [manualMinutes, setManualMinutes] = useState(50);
+  const [manualMinutes, setManualMinutes] = useState('50');
   const [manualBlock, setManualBlock] = useState<StudySessionRecord['blockId']>('primary');
+  const [manualMsg, setManualMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 
-  // Aggregate total hours planned across core theory phases
+  // Auto-advance manualDate on midnight rollover if the user was viewing "today"
+  const prevTodayRef = useRef(snapshot.dateKey);
+  useEffect(() => {
+    if (prevTodayRef.current !== snapshot.dateKey) {
+      const prev = prevTodayRef.current;
+      prevTodayRef.current = snapshot.dateKey;
+      setManualDate((cur) => (cur === prev ? snapshot.dateKey : cur));
+    }
+  }, [snapshot.dateKey]);
+
+  // Aggregate total hours planned across the full theory schedule (including post-exam recovery blocks!)
   const targetHoursBySubject = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const p of ROUTINE_PHASES) {
-      const days = getDateRangeKeys(p.startDate, p.endDate).filter(
-        (d) => d !== '2027-01-10' && d !== '2027-01-14'
-      ).length;
-      for (const a of p.allocations) {
-        map[a.subject] = (map[a.subject] ?? 0) + a.hours * days;
+    const allDates = getDateRangeKeys('2027-01-01', '2027-01-25');
+    for (const d of allDates) {
+      const sched = resolveDailySchedule(d, {
+        examOffsets,
+        defaultRecoveryDurationMinutes: settings.examRecoveryDurationMinutes,
+      });
+      for (const block of sched.blocks) {
+        if (block.kind !== 'study') continue;
+        map[block.subject] = (map[block.subject] ?? 0) + block.durationHours;
       }
     }
     return map;
-  }, []);
+  }, [examOffsets, settings.examRecoveryDurationMinutes]);
 
   const loggedSecondsBySubject = useMemo(() => {
     const map: Record<string, number> = {};
@@ -73,17 +87,71 @@ export const AnalyticsView: React.FC = () => {
 
   const activeDaysCount = Object.values(dailyLoggedMinutes).filter((m) => m >= 30).length;
 
-  // Last 14 dates centered around plan start for crisp bar chart
+  // Last 24 study dates for crisp bar chart
   const chartDates = useMemo(() => getDateRangeKeys('2027-01-01', '2027-01-24'), []);
+
+  const sortedSessions = useMemo(
+    () =>
+      sessions
+        .slice()
+        .sort((a, b) => (Date.parse(b.lastUpdatedAt) || 0) - (Date.parse(a.lastUpdatedAt) || 0)),
+    [sessions]
+  );
+
+  const formatBlockLabel = (blockId: StudySessionRecord['blockId']): string => {
+    if (!isBn) return blockId;
+    switch (blockId) {
+      case 'primary':
+      case 'morning':
+      case 'recall':
+        return 'প্রধান';
+      case 'secondary':
+      case 'midday':
+        return 'দ্বিতীয়';
+      case 'tertiary':
+      case 'afternoon':
+      case 'evening':
+        return 'তৃতীয়';
+      case 'recovery':
+        return 'পরীক্ষার পর';
+      case 'exam':
+        return 'পরীক্ষা';
+      default:
+        return blockId;
+    }
+  };
 
   const handleManualLog = (e: React.FormEvent) => {
     e.preventDefault();
-    if (manualMinutes < 5 || manualMinutes > 600) return;
+    if (!isValidDateKey(manualDate)) {
+      setManualMsg({
+        kind: 'error',
+        text: isBn ? 'সঠিক তারিখ নির্বাচন করো।' : 'Please enter a valid date.',
+      });
+      return;
+    }
+    const mins = Number(manualMinutes);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 600) {
+      setManualMsg({
+        kind: 'error',
+        text: isBn
+          ? '১ থেকে ৬০০ মিনিটের মধ্যে সঠিক সংখ্যা দাও।'
+          : 'Please enter a valid duration between 1 and 600 minutes.',
+      });
+      return;
+    }
+    const rounded = Math.round(mins);
     addManualSession({
       dateKey: manualDate,
       subject: manualSubject,
-      minutes: manualMinutes,
+      minutes: rounded,
       blockId: manualBlock,
+    });
+    setManualMsg({
+      kind: 'ok',
+      text: isBn
+        ? `${SUBJECTS[manualSubject].nameBn} — ${formatMinutesShort(rounded, 'bn', settings.numerals)} যোগ হয়েছে।`
+        : `Logged ${formatMinutesShort(rounded, 'en', settings.numerals)} for ${SUBJECTS[manualSubject].shortEn}.`,
     });
   };
 
@@ -214,7 +282,8 @@ export const AnalyticsView: React.FC = () => {
                 strokeWidth="1.2"
               />
               <text x="4" y="42" fontSize="9" fill="currentColor" opacity="0.55" className="font-clock">
-                10h
+                {localizeDigits(10, settings.numerals)}
+                {isBn ? 'ঘ' : 'h'}
               </text>
               <line
                 x1="28"
@@ -226,7 +295,8 @@ export const AnalyticsView: React.FC = () => {
                 strokeWidth="1"
               />
               <text x="8" y="101" fontSize="9" fill="currentColor" opacity="0.45" className="font-clock">
-                5h
+                {localizeDigits(5, settings.numerals)}
+                {isBn ? 'ঘ' : 'h'}
               </text>
               <line
                 x1="28"
@@ -238,17 +308,19 @@ export const AnalyticsView: React.FC = () => {
                 strokeWidth="1"
               />
               <text x="12" y="160" fontSize="9" fill="currentColor" opacity="0.45" className="font-clock">
-                0h
+                {localizeDigits(0, settings.numerals)}
+                {isBn ? 'ঘ' : 'h'}
               </text>
 
               {chartDates.map((dKey, i) => {
                 const hrs = (dailyLoggedMinutes[dKey] ?? 0) / 60;
                 const clamped = Math.min(11, hrs);
-                const barH = (clamped / 11) * 130;
+                const rawBarH = (clamped / 11) * 130;
+                const barH = rawBarH > 0 ? Math.max(3, rawBarH) : 0;
                 const x = 34 + i * 21;
                 const y = 156 - barH;
                 const isToday = dKey === snapshot.dateKey;
-                const dayLabel = Number(dKey.split('-')[2]);
+                const dayLabel = localizeDigits(Number(dKey.split('-')[2]), settings.numerals);
 
                 return (
                   <g key={dKey}>
@@ -266,7 +338,7 @@ export const AnalyticsView: React.FC = () => {
                         x={x}
                         y={y}
                         width="12"
-                        height={Math.max(3, barH)}
+                        height={barH}
                         rx="3"
                         fill={isToday ? '#F59E0B' : '#10B981'}
                       />
@@ -342,11 +414,14 @@ export const AnalyticsView: React.FC = () => {
           <input
             type="number"
             aria-label={isBn ? 'মিনিট' : 'Duration in minutes'}
-            min={5}
+            min={1}
             max={600}
-            step={5}
+            step={1}
             value={manualMinutes}
-            onChange={(e) => setManualMinutes(Number(e.target.value))}
+            onChange={(e) => {
+              setManualMinutes(e.target.value);
+              setManualMsg(null);
+            }}
             className="h-10 px-3 rounded-xl card-inset text-xs font-clock"
             placeholder="Minutes"
           />
@@ -358,6 +433,17 @@ export const AnalyticsView: React.FC = () => {
             {isBn ? 'যোগ করো' : 'Log Session'}
           </button>
         </div>
+        {manualMsg && (
+          <div
+            className={`rounded-xl px-3 py-2 text-xs font-medium border ${
+              manualMsg.kind === 'error'
+                ? 'border-rose-500/35 bg-rose-500/10 text-rose-400'
+                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-500'
+            }`}
+          >
+            {manualMsg.text}
+          </div>
+        )}
       </form>
 
       {/* Session History Table */}
@@ -400,7 +486,7 @@ export const AnalyticsView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {sessions.slice(0, 50).map((s) => {
+                {sortedSessions.slice(0, 50).map((s) => {
                   const meta = SUBJECTS[s.subject];
                   return (
                     <tr key={s.id} className="hover:bg-[var(--bg-inset)]/30 transition-colors">
@@ -421,7 +507,7 @@ export const AnalyticsView: React.FC = () => {
                             {isBn ? 'কাস্টম' : 'Custom'}
                           </span>
                         ) : (
-                          s.blockId
+                          formatBlockLabel(s.blockId)
                         )}
                       </td>
                       <td className="py-3 px-4 font-clock text-emerald-500 font-semibold">
@@ -455,6 +541,13 @@ export const AnalyticsView: React.FC = () => {
                 })}
               </tbody>
             </table>
+            {sortedSessions.length > 50 && (
+              <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] text-center">
+                {isBn
+                  ? `সর্বশেষ ${localizeDigits(50, settings.numerals)}টি সেশন দেখানো হচ্ছে (মোট ${localizeDigits(sortedSessions.length, settings.numerals)}টি)`
+                  : `Showing latest 50 of ${sortedSessions.length} entries`}
+              </div>
+            )}
           </div>
         )}
       </section>

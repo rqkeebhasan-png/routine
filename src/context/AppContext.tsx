@@ -1,7 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SUBJECTS } from '../data/studyPlan';
-import { computeClockSnapshot, getRhythmCycleState } from '../engine/timerEngine';
+import {
+  computeClockSnapshot,
+  getCompletedFixedSubjects,
+  getRhythmCycleState,
+  isValidDateKey,
+  resolveDailySchedule,
+  toEpochMs,
+} from '../engine/timerEngine';
 import { dataAdapter } from '../services/storage';
+import { mergeIntervals, mergeSessions } from '../services/storage/syncUtils';
 import {
   getCurrentCloudUser,
   pushExamOffset,
@@ -79,6 +87,52 @@ function toParentBlockId(
   return 'primary';
 }
 
+function getManualSecondsFor(
+  sessions: StudySessionRecord[],
+  dateKey: string,
+  subject: SubjectCode
+): number {
+  return sessions
+    .filter((s) => isManualSession(s) && s.dateKey === dateKey && s.subject === subject)
+    .reduce((acc, s) => acc + (Number.isFinite(s.focusedSeconds) ? s.focusedSeconds : 0), 0);
+}
+
+function reconcileOrphanedSessions(raw: StudySessionRecord[]): {
+  list: StudySessionRecord[];
+  changed: boolean;
+} {
+  let changed = false;
+  const list = raw.map((s) => {
+    if (s.status !== 'active') return s;
+    changed = true;
+    return {
+      ...s,
+      status: 'paused' as const,
+      // Keep original lastUpdatedAt so crash/close gaps never inflate duration
+      lastUpdatedAt: s.lastUpdatedAt || new Date().toISOString(),
+    };
+  });
+  return { list, changed };
+}
+
+function reconcileOrphanedIntervals(raw: TimerInterval[]): {
+  list: TimerInterval[];
+  changed: boolean;
+} {
+  let changed = false;
+  const list = raw.map((iv) => {
+    if (!iv.isActive) return iv;
+    changed = true;
+    return {
+      ...iv,
+      isActive: false,
+      // Keep recorded endAt so crash/close gaps never stretch timeline bars
+      endAt: iv.endAt || iv.startAt,
+    };
+  });
+  return { list, changed };
+}
+
 interface AppContextValue {
   route: ViewRoute;
   navigate: (route: ViewRoute) => void;
@@ -98,6 +152,7 @@ interface AppContextValue {
   // Dynamic Continuous Per-Subject Blocks & Custom Extra Timers
   todayStudyBlocks: SubjectBlock[];
   todayCustomBlocks: SubjectBlock[];
+  completedFixedSubjects: SubjectCode[];
   selectedBlock: SubjectBlock | null;
   selectBlock: (blockId: SubjectBlock['id']) => void;
   getSessionForBlock: (dateKey: string, block: SubjectBlock) => StudySessionRecord | null;
@@ -117,7 +172,7 @@ interface AppContextValue {
     subject: SubjectCode;
     minutes: number;
     parentBlockId?: 'primary' | 'secondary' | 'tertiary' | 'recovery';
-  }) => void;
+  }) => boolean;
   addManualSession: (entry: {
     dateKey: string;
     subject: SubjectCode;
@@ -155,8 +210,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [zenMode, setZenMode] = useState(false);
 
   const [settings, setSettings] = useState<AppSettings>(() => dataAdapter.getSettings());
-  const [sessions, setSessions] = useState<StudySessionRecord[]>(() => dataAdapter.getSessions());
-  const [intervals, setIntervals] = useState<TimerInterval[]>(() => dataAdapter.getIntervals());
+  const [sessions, setSessions] = useState<StudySessionRecord[]>(() => {
+    const { list, changed } = reconcileOrphanedSessions(dataAdapter.getSessions());
+    if (changed) dataAdapter.saveSessions(list);
+    return list;
+  });
+  const [intervals, setIntervals] = useState<TimerInterval[]>(() => {
+    const { list, changed } = reconcileOrphanedIntervals(dataAdapter.getIntervals());
+    if (changed) dataAdapter.saveIntervals(list);
+    return list;
+  });
   const [examOffsets, setExamOffsets] = useState<ExamOffsetMap>(() => dataAdapter.getExamOffsets());
   const [selectedBlockId, setSelectedBlockId] = useState<SubjectBlock['id'] | null>(null);
 
@@ -171,6 +234,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cloudUserRef = useRef<CloudUser | null>(null);
   cloudUserRef.current = cloudUser;
+
+  // Synchronous refs to eliminate stale-closure lost updates between tick, actions, and sync
+  const sessionsRef = useRef<StudySessionRecord[]>(sessions);
+  const intervalsRef = useRef<TimerInterval[]>(intervals);
+  const settingsRef = useRef<AppSettings>(settings);
+  const examOffsetsRef = useRef<ExamOffsetMap>(examOffsets);
+  const activeIntervalIdRef = useRef<string | null>(null);
+  const syncGenRef = useRef<number>(0);
+  const syncInFlightRef = useRef<boolean>(false);
+
+  settingsRef.current = settings;
+  examOffsetsRef.current = examOffsets;
+
+  const commitSessions = useCallback((next: StudySessionRecord[], persist = true) => {
+    sessionsRef.current = next;
+    setSessions(next);
+    if (persist) dataAdapter.saveSessions(next);
+  }, []);
+
+  const commitIntervals = useCallback((next: TimerInterval[], persist = true) => {
+    intervalsRef.current = next;
+    setIntervals(next);
+    if (persist) dataAdapter.saveIntervals(next);
+  }, []);
+
+  // Flush unsaved ticks on tab hide / page close so up to 9s of focus time are never lost
+  useEffect(() => {
+    const flush = () => {
+      dataAdapter.saveSessions(sessionsRef.current);
+      dataAdapter.saveIntervals(intervalsRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Optional Date/Time Preview Simulator (does NOT write to live session logs)
   const [previewBase, setPreviewBase] = useState<{ startRealMs: number; startSimMs: number } | null>(
@@ -228,7 +332,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return previewBase.startSimMs + (realNowMs - previewBase.startRealMs);
   }, [previewBase, realNowMs]);
 
-  const snapshot = useMemo(
+  const clockBase = useMemo(
     () =>
       computeClockSnapshot(effectiveNowMs, {
         timezoneLock: settings.timezoneLock,
@@ -238,10 +342,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [effectiveNowMs, settings.timezoneLock, examOffsets, settings.examRecoveryDurationMinutes]
   );
 
+  // Stabilize schedule by dateKey/overrides so child components and modals don't reset every 1s
+  const stableSchedule = useMemo(
+    () =>
+      resolveDailySchedule(clockBase.dateKey, {
+        examOffsets,
+        defaultRecoveryDurationMinutes: settings.examRecoveryDurationMinutes,
+      }),
+    [clockBase.dateKey, examOffsets, settings.examRecoveryDurationMinutes]
+  );
+
+  const snapshot = useMemo(
+    () => ({
+      ...clockBase,
+      schedule: stableSchedule,
+    }),
+    [clockBase, stableSchedule]
+  );
+
   // Today's dynamic continuous study blocks (ONLY today's!)
   const todayStudyBlocks = useMemo(
-    () => snapshot.schedule.blocks.filter((b) => b.kind === 'study'),
-    [snapshot.schedule.blocks]
+    () => stableSchedule.blocks.filter((b) => b.kind === 'study'),
+    [stableSchedule]
+  );
+
+  // Subjects whose fixed main timer for today is completed (gates custom extra timers)
+  const completedFixedSubjects = useMemo<SubjectCode[]>(
+    () => getCompletedFixedSubjects(snapshot.dateKey, todayStudyBlocks, sessions),
+    [snapshot.dateKey, todayStudyBlocks, sessions]
   );
 
   // Today's persisted custom extra-study timers (rebuilt cleanly from sessions so progress always persists)
@@ -280,30 +408,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Auto-select appropriate block when date rolls over at midnight Asia/Dhaka
   const prevDateKeyRef = useRef<string>(snapshot.dateKey);
+  const activeSelectedBlockId =
+    prevDateKeyRef.current !== snapshot.dateKey ? null : selectedBlockId;
+
   useEffect(() => {
     if (prevDateKeyRef.current !== snapshot.dateKey) {
       prevDateKeyRef.current = snapshot.dateKey;
       setSelectedBlockId(null);
     }
   }, [snapshot.dateKey]);
-
-  const selectedBlock = useMemo<SubjectBlock | null>(() => {
-    if (allTodayBlocks.length === 0) return null;
-    if (selectedBlockId) {
-      const match = allTodayBlocks.find((b) => b.id === selectedBlockId);
-      if (match) return match;
-    }
-    // Prefer a currently running block on today's date (fixed or custom)
-    const running = allTodayBlocks.find((b) =>
-      sessions.some((s) => matchesBlock(s, b) && s.status === 'active')
-    );
-    if (running) return running;
-    // Otherwise prefer first incomplete fixed block, then first incomplete custom block
-    const incomplete = allTodayBlocks.find(
-      (b) => !sessions.some((s) => matchesBlock(s, b) && s.completed)
-    );
-    return incomplete ?? allTodayBlocks[0];
-  }, [allTodayBlocks, selectedBlockId, sessions]);
 
   const getSessionForBlock = useCallback(
     (dateKey: string, block: SubjectBlock): StudySessionRecord | null => {
@@ -321,18 +434,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (block.isCustom) {
         return primarySession?.focusedSeconds ?? 0;
       }
-      const manualSec = sessions
-        .filter(
-          (s) =>
-            isManualSession(s) &&
-            s.dateKey === dateKey &&
-            s.subject === block.subject
-        )
-        .reduce((acc, s) => acc + s.focusedSeconds, 0);
-      return (primarySession?.focusedSeconds ?? 0) + manualSec;
+      return (primarySession?.focusedSeconds ?? 0) + getManualSecondsFor(sessions, dateKey, block.subject);
     },
     [sessions, getSessionForBlock]
   );
+
+  const selectedBlock = useMemo<SubjectBlock | null>(() => {
+    if (allTodayBlocks.length === 0) return null;
+    if (activeSelectedBlockId) {
+      const match = allTodayBlocks.find((b) => b.id === activeSelectedBlockId);
+      if (match) return match;
+    }
+    // Prefer a currently running block on today's date (fixed or custom)
+    const running = allTodayBlocks.find((b) =>
+      sessions.some((s) => matchesBlock(s, b) && s.status === 'active')
+    );
+    if (running) return running;
+    // Otherwise prefer first incomplete block using actual logged seconds (including manual entries)
+    const incomplete = allTodayBlocks.find(
+      (b) => getTotalLoggedSecondsForBlock(snapshot.dateKey, b) < b.durationSeconds
+    );
+    return incomplete ?? allTodayBlocks[0];
+  }, [allTodayBlocks, activeSelectedBlockId, sessions, getTotalLoggedSecondsForBlock, snapshot.dateKey]);
 
   const selectedSession = useMemo(
     () => (selectedBlock ? getSessionForBlock(snapshot.dateKey, selectedBlock) : null),
@@ -404,47 +527,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [settings.wakeLockEnabled, zenMode, runningSession]);
 
   // Live 1-second timer tick for the currently running continuous subject block
-  const sessionsRef = useRef(sessions);
-  sessionsRef.current = sessions;
-  const intervalsRef = useRef(intervals);
-  intervalsRef.current = intervals;
   const runningRef = useRef(runningSession);
   runningRef.current = runningSession;
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
+  const todayStudyBlocksRef = useRef(todayStudyBlocks);
+  todayStudyBlocksRef.current = todayStudyBlocks;
 
   useEffect(() => {
     if (previewBase) return; // Don't tick live sessions during date preview
     const id = window.setInterval(() => {
-      const current = runningRef.current;
+      const current = sessionsRef.current.find((s) => s.status === 'active' && !isManualSession(s));
       if (!current) return;
 
       // Auto-pause if real Asia/Dhaka date rolled over past the session's date!
       if (current.dateKey !== snapshotRef.current.dateKey) {
+        const midnightEndMs = toEpochMs(current.dateKey, 1440, settingsRef.current.timezoneLock) - 1000;
+        const lastMs = Date.parse(current.lastUpdatedAt) || midnightEndMs;
+        const clampedRolloverIso = new Date(Math.min(lastMs, midnightEndMs)).toISOString();
+
         const paused: StudySessionRecord = {
           ...current,
           status: 'paused',
-          lastUpdatedAt: new Date().toISOString(),
+          lastUpdatedAt: clampedRolloverIso,
         };
         const nextList = sessionsRef.current.map((s) => (s.id === current.id ? paused : s));
-        setSessions(nextList);
-        dataAdapter.saveSessions(nextList);
+        commitSessions(nextList, true);
         if (cloudUserRef.current) {
           pushSession(cloudUserRef.current.id, paused).catch(() => {});
         }
-        // Close any active interval cleanly on midnight rollover
+        // Close any active interval cleanly clamped to the previous day
         const closedRollover: TimerInterval[] = [];
         const nextIvRoll = intervalsRef.current.map((iv) => {
           if (!iv.isActive) return iv;
-          const closed = { ...iv, isActive: false, endAt: new Date().toISOString() };
+          const closed = { ...iv, isActive: false, endAt: clampedRolloverIso };
           closedRollover.push(closed);
           return closed;
         });
+        activeIntervalIdRef.current = null;
         if (closedRollover.length > 0) {
-          setIntervals(nextIvRoll);
-          dataAdapter.saveIntervals(nextIvRoll);
+          commitIntervals(nextIvRoll, true);
           if (cloudUserRef.current) {
             closedRollover.forEach((iv) => pushInterval(cloudUserRef.current!.id, iv).catch(() => {}));
           }
@@ -453,46 +575,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const nowIso = new Date().toISOString();
+      const targetSec = Math.max(0, current.plannedMinutes * 60);
+      const manualSec = isCustomSession(current)
+        ? 0
+        : getManualSecondsFor(sessionsRef.current, current.dateKey, current.subject);
+      const prevTotal = current.focusedSeconds + manualSec;
       const nextFocused = current.focusedSeconds + 1;
-      const targetSec = current.plannedMinutes * 60;
-      const reachedEnd = nextFocused >= targetSec;
+      const reachedEnd = targetSec > 0 && nextFocused + manualSec >= targetSec;
+      const cappedFocused = reachedEnd
+        ? Math.max(current.focusedSeconds, Math.max(0, targetSec - manualSec))
+        : nextFocused;
 
       const updated: StudySessionRecord = {
         ...current,
-        focusedSeconds: reachedEnd ? targetSec : nextFocused,
-        cyclesCompleted: Math.floor((reachedEnd ? targetSec : nextFocused) / 3000),
+        focusedSeconds: cappedFocused,
+        cyclesCompleted: Math.floor(cappedFocused / 3000),
         completed: reachedEnd,
         status: reachedEnd ? 'completed' : 'active',
         lastUpdatedAt: nowIso,
       };
 
-      // Update active timer activity interval live
+      // Update ONLY the tracked active interval ID (prevents custom vs fixed collision)
+      const trackedId = activeIntervalIdRef.current;
       let changedIv: TimerInterval | null = null;
       const nextIntervals = intervalsRef.current.map((iv) => {
-        if (
-          !iv.isActive ||
-          iv.dateKey !== current.dateKey ||
-          iv.subject !== current.subject ||
-          iv.blockId !== current.blockId
-        ) {
-          return iv;
-        }
+        if (!iv.isActive) return iv;
+        const matchesTracked = trackedId
+          ? iv.id === trackedId
+          : iv.dateKey === current.dateKey &&
+            iv.subject === current.subject &&
+            iv.blockId === current.blockId;
+        if (!matchesTracked || changedIv) return iv;
         changedIv = {
           ...iv,
           endAt: nowIso,
-          durationSeconds: iv.durationSeconds + 1,
+          durationSeconds: iv.durationSeconds + (cappedFocused > current.focusedSeconds ? 1 : 0),
           isActive: !reachedEnd,
         };
         return changedIv;
       });
+      if (reachedEnd) {
+        activeIntervalIdRef.current = null;
+      }
+
+      // Commit state and localStorage FIRST so audio/notification errors can never hang the timer
+      const nextList = sessionsRef.current.map((s) => (s.id === current.id ? updated : s));
+      const shouldPersist = reachedEnd || cappedFocused % 10 === 0;
+      commitSessions(nextList, shouldPersist);
       if (changedIv) {
-        setIntervals(nextIntervals);
-        if (reachedEnd || nextFocused % 10 === 0) {
-          dataAdapter.saveIntervals(nextIntervals);
-        }
-        if (cloudUserRef.current && (reachedEnd || nextFocused % 30 === 0)) {
-          pushInterval(cloudUserRef.current.id, changedIv).catch(() => {});
-        }
+        commitIntervals(nextIntervals, shouldPersist);
+      }
+
+      if (cloudUserRef.current && (reachedEnd || cappedFocused % 30 === 0)) {
+        const uid = cloudUserRef.current.id;
+        pushSession(uid, updated).catch(() => {});
+        if (changedIv) pushInterval(uid, changedIv).catch(() => {});
       }
 
       // Chime & optional notification on 50m/10m rhythm mark or full block completion
@@ -506,8 +643,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       } else {
-        const prevPhase = getRhythmCycleState(current.focusedSeconds).kind;
-        const nextPhase = getRhythmCycleState(nextFocused).kind;
+        const prevPhase = getRhythmCycleState(prevTotal).kind;
+        const nextPhase = getRhythmCycleState(cappedFocused + manualSec).kind;
         if (prevPhase !== nextPhase) {
           if (st.soundEnabled) playChime(st.chimeStyle, st.soundVolume);
           if (st.notificationsEnabled) {
@@ -524,43 +661,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       }
-
-      const nextList = sessionsRef.current.map((s) => (s.id === current.id ? updated : s));
-      setSessions(nextList);
-
-      if (reachedEnd || nextFocused % 10 === 0) {
-        dataAdapter.saveSessions(nextList);
-      }
-      if (cloudUserRef.current && (reachedEnd || nextFocused % 30 === 0)) {
-        pushSession(cloudUserRef.current.id, updated).catch(() => {});
-      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [previewBase]);
+  }, [previewBase, commitSessions, commitIntervals]);
 
-  // Appwrite full sync
+  // Appwrite full sync with serialization, sign-out/reset guard, and live re-merge
   const runFullSync = useCallback(async (user: CloudUser) => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    const gen = ++syncGenRef.current;
     setCloudSyncState('syncing');
     setCloudError(null);
     try {
-      const localBackup = dataAdapter.exportBackup();
-      const merged = await syncFullState(user.id, localBackup);
-      dataAdapter.saveSettings(merged.settings);
-      dataAdapter.saveSessions(merged.sessions);
-      dataAdapter.saveIntervals(merged.intervals);
-      dataAdapter.saveExamOffsets(merged.examOffsets);
+      // Flush latest live in-memory refs so sync never starts from a 10s-stale disk snapshot
+      const localBackup: BackupPayload = {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        settings: settingsRef.current,
+        sessions: sessionsRef.current,
+        intervals: intervalsRef.current,
+        examOffsets: examOffsetsRef.current,
+      };
+      dataAdapter.saveSettings(localBackup.settings);
+      dataAdapter.saveSessions(localBackup.sessions);
+      dataAdapter.saveIntervals(localBackup.intervals ?? []);
+      dataAdapter.saveExamOffsets(localBackup.examOffsets);
 
-      setSettings(merged.settings);
-      setSessions(merged.sessions);
-      setIntervals(merged.intervals);
-      setExamOffsets(merged.examOffsets);
+      const merged = await syncFullState(user.id, localBackup);
+
+      // Discard result if user signed out, switched account, or reset data while in flight
+      if (syncGenRef.current !== gen || cloudUserRef.current?.id !== user.id) {
+        return;
+      }
+
+      // Re-merge against current live refs so ticks/actions during sync are never overwritten
+      const finalSessions = mergeSessions(sessionsRef.current, merged.sessions);
+      const finalIntervals = mergeIntervals(intervalsRef.current, merged.intervals);
+      const localSettingsTime = Date.parse(settingsRef.current.updatedAt || '') || 0;
+      const mergedSettingsTime = Date.parse(merged.settings.updatedAt || '') || 0;
+      const finalSettings =
+        localSettingsTime > mergedSettingsTime ? settingsRef.current : merged.settings;
+
+      const finalOffsets: ExamOffsetMap = { ...merged.examOffsets };
+      for (const [dKey, loc] of Object.entries(examOffsetsRef.current)) {
+        const rem = finalOffsets[dKey];
+        const locTime = Date.parse(loc.updatedAt || '') || 0;
+        const remTime = Date.parse(rem?.updatedAt || '') || 0;
+        if (!rem || locTime > remTime) {
+          finalOffsets[dKey] = loc;
+        }
+      }
+
+      dataAdapter.saveSettings(finalSettings);
+      settingsRef.current = finalSettings;
+      setSettings(finalSettings);
+      commitSessions(finalSessions, true);
+      commitIntervals(finalIntervals, true);
+      dataAdapter.saveExamOffsets(finalOffsets);
+      examOffsetsRef.current = finalOffsets;
+      setExamOffsets(finalOffsets);
       setCloudLastSyncedAt(merged.syncedAt);
       setCloudSyncState('synced');
     } catch (err) {
-      setCloudSyncState('error');
-      setCloudError(err instanceof Error ? err.message : 'Cloud sync failed');
+      if (syncGenRef.current === gen && cloudUserRef.current?.id === user.id) {
+        setCloudSyncState('error');
+        setCloudError(err instanceof Error ? err.message : 'Cloud sync failed');
+      }
+    } finally {
+      syncInFlightRef.current = false;
     }
-  }, []);
+  }, [commitSessions, commitIntervals]);
 
   // Silent session restore guarded by hint flag (zero guest 401 noise)
   useEffect(() => {
@@ -605,6 +775,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const signOut = useCallback(async () => {
+    syncGenRef.current += 1;
+    cloudUserRef.current = null;
     await signOutCloudUser();
     setCloudUser(null);
     setCloudSyncState('local');
@@ -628,6 +800,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...patch,
         updatedAt: new Date().toISOString(),
       };
+      settingsRef.current = next;
       dataAdapter.saveSettings(next);
       if (cloudUserRef.current) {
         pushSettings(cloudUserRef.current.id, next).catch(() => {});
@@ -646,6 +819,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (previewBase) return; // Don't write fake sessions while previewing dates
       if (block.kind !== 'study') return;
 
+      const currentSessions = sessionsRef.current;
+      // Enforce gating even for existing/synced/restored custom timers
+      if (block.isCustom) {
+        const unlocked = getCompletedFixedSubjects(
+          snapshotRef.current.dateKey,
+          todayStudyBlocksRef.current,
+          currentSessions
+        );
+        if (!unlocked.includes(block.subject)) return;
+      }
+
       setSelectedBlockId(block.id);
       const nowIso = new Date().toISOString();
       const persistedBlockId = block.isCustom
@@ -654,7 +838,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // Pause any other active session
       const pausedOthers: StudySessionRecord[] = [];
-      let nextList = sessions.map((s) => {
+      let nextList = currentSessions.map((s) => {
         const isSameBlock = matchesBlock(s, block);
         if (s.status === 'active' && !isSameBlock && !isManualSession(s)) {
           const paused: StudySessionRecord = {
@@ -669,6 +853,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       const existing = nextList.find((s) => matchesBlock(s, block));
+      const manualSec = block.isCustom
+        ? 0
+        : getManualSecondsFor(nextList, block.dateKey, block.subject);
+      if (existing && existing.focusedSeconds + manualSec >= block.durationSeconds) {
+        return; // Already complete for the current target duration
+      }
 
       let target: StudySessionRecord;
       if (existing) {
@@ -679,10 +869,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           completed: false,
           lastUpdatedAt: nowIso,
         };
-        nextList = nextList.map((s) => (s.id === existing.id ? target : s));
+        nextList = [target, ...nextList.filter((s) => s.id !== existing.id)];
       } else {
         target = {
-          id: block.isCustom ? block.id : makeId('blk'),
+          id: block.isCustom
+            ? block.id
+            : `blk_${block.dateKey}_${persistedBlockId}_${block.subject}`,
           dateKey: block.dateKey,
           blockId: persistedBlockId,
           subject: block.subject,
@@ -699,13 +891,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nextList = [target, ...nextList];
       }
 
-      setSessions(nextList);
-      dataAdapter.saveSessions(nextList);
+      commitSessions(nextList, true);
 
-      // Close any previously active intervals and open a fresh interval for this start
+      // Close any previously active intervals and open a fresh tracked interval for this start
       const closedIvs: TimerInterval[] = [];
+      const newIntervalId = makeId('iv');
       const newInterval: TimerInterval = {
-        id: makeId('iv'),
+        id: newIntervalId,
         dateKey: block.dateKey,
         subject: block.subject,
         blockId: persistedBlockId,
@@ -715,6 +907,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isActive: true,
         syncStatus: 'local',
       };
+      activeIntervalIdRef.current = newIntervalId;
       const nextIntervals = [
         newInterval,
         ...intervalsRef.current.map((iv) => {
@@ -724,8 +917,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return closed;
         }),
       ];
-      setIntervals(nextIntervals);
-      dataAdapter.saveIntervals(nextIntervals);
+      commitIntervals(nextIntervals, true);
 
       if (cloudUserRef.current) {
         const uid = cloudUserRef.current.id;
@@ -735,26 +927,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
       }
     },
-    [previewBase, sessions]
+    [previewBase, commitSessions, commitIntervals]
   );
 
   // Create and immediately start a custom extra-study timer under a subject
+  // Strictly allowed ONLY after that subject's fixed main timer for today is completed.
   const startCustomTimer = useCallback(
     (entry: {
       subject: SubjectCode;
       minutes: number;
       parentBlockId?: 'primary' | 'secondary' | 'tertiary' | 'recovery';
-    }) => {
-      if (previewBase) return;
-      const clampedMinutes = Math.max(1, Math.min(720, Math.round(entry.minutes)));
-      const nowIso = new Date().toISOString();
+    }): boolean => {
+      if (previewBase) return false;
+      const currentSessions = sessionsRef.current;
       const dateKey = snapshotRef.current.dateKey;
+      const blocks = todayStudyBlocksRef.current;
+      const unlockedSubjects = getCompletedFixedSubjects(dateKey, blocks, currentSessions);
+      if (!unlockedSubjects.includes(entry.subject)) return false;
+
+      const matchedFixed = blocks.find((b) => b.subject === entry.subject);
+      const safeMinutes = Number.isFinite(entry.minutes) ? Math.round(entry.minutes) : 0;
+      const clampedMinutes = Math.max(1, Math.min(720, safeMinutes));
+      const nowIso = new Date().toISOString();
       const customId = makeId('custom') as `custom_${string}`;
-      const persistedBlockId = entry.parentBlockId ?? 'primary';
+      const persistedBlockId =
+        entry.parentBlockId ??
+        (matchedFixed ? toParentBlockId(matchedFixed.id as StudySessionRecord['blockId']) : 'primary');
 
       // Pause any currently active session
       const pausedOthers: StudySessionRecord[] = [];
-      const pausedList = sessions.map((s) => {
+      const pausedList = currentSessions.map((s) => {
         if (s.status === 'active' && !isManualSession(s)) {
           const paused: StudySessionRecord = {
             ...s,
@@ -784,14 +986,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       const nextList = [target, ...pausedList];
-      setSessions(nextList);
-      dataAdapter.saveSessions(nextList);
+      commitSessions(nextList, true);
       setSelectedBlockId(customId);
 
-      // Close any active intervals and open a fresh one for this custom timer
+      // Close any active intervals and open a fresh tracked interval for this custom timer
       const closedIvs: TimerInterval[] = [];
+      const newIntervalId = makeId('iv');
       const newInterval: TimerInterval = {
-        id: makeId('iv'),
+        id: newIntervalId,
         dateKey,
         subject: entry.subject,
         blockId: persistedBlockId,
@@ -801,6 +1003,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isActive: true,
         syncStatus: 'local',
       };
+      activeIntervalIdRef.current = newIntervalId;
       const nextIntervals = [
         newInterval,
         ...intervalsRef.current.map((iv) => {
@@ -810,8 +1013,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return closed;
         }),
       ];
-      setIntervals(nextIntervals);
-      dataAdapter.saveIntervals(nextIntervals);
+      commitIntervals(nextIntervals, true);
 
       if (cloudUserRef.current) {
         const uid = cloudUserRef.current.id;
@@ -820,15 +1022,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushInterval(uid, newInterval).catch(() => {});
         closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
       }
+      return true;
     },
-    [previewBase, sessions]
+    [previewBase, commitSessions, commitIntervals]
   );
 
   const pauseBlock = useCallback(
     (block?: SubjectBlock) => {
+      if (previewBase) return;
+      const currentSessions = sessionsRef.current;
       const target = block
-        ? getSessionForBlock(block.dateKey, block)
-        : runningSession ?? selectedSession;
+        ? currentSessions.find((s) => matchesBlock(s, block)) ?? null
+        : currentSessions.find((s) => s.status === 'active' && !isManualSession(s)) ?? null;
       if (!target || target.status !== 'active') return;
       const nowIso = new Date().toISOString();
       const updated: StudySessionRecord = {
@@ -836,10 +1041,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: 'paused',
         lastUpdatedAt: nowIso,
       };
-      const next = sessions.map((s) => (s.id === target.id ? updated : s));
-      setSessions(next);
-      dataAdapter.saveSessions(next);
+      const next = currentSessions.map((s) => (s.id === target.id ? updated : s));
+      commitSessions(next, true);
 
+      activeIntervalIdRef.current = null;
       const closedIvs: TimerInterval[] = [];
       const nextIntervals = intervalsRef.current.map((iv) => {
         if (!iv.isActive) return iv;
@@ -847,8 +1052,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         closedIvs.push(closed);
         return closed;
       });
-      setIntervals(nextIntervals);
-      dataAdapter.saveIntervals(nextIntervals);
+      commitIntervals(nextIntervals, true);
 
       if (cloudUserRef.current) {
         const uid = cloudUserRef.current.id;
@@ -856,7 +1060,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
       }
     },
-    [getSessionForBlock, runningSession, selectedSession, sessions]
+    [previewBase, commitSessions, commitIntervals]
   );
 
   const addManualSession = useCallback(
@@ -866,51 +1070,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       minutes: number;
       blockId: StudySessionRecord['blockId'];
     }) => {
+      if (!isValidDateKey(entry.dateKey)) return;
+      if (!Number.isFinite(entry.minutes)) return;
+      const mins = Math.round(entry.minutes);
+      if (mins < 1 || mins > 600) return;
+
       const nowIso = new Date().toISOString();
       const record: StudySessionRecord = {
         id: makeId('manual'),
         dateKey: entry.dateKey,
         blockId: entry.blockId,
         subject: entry.subject,
-        plannedMinutes: entry.minutes,
-        focusedSeconds: entry.minutes * 60,
+        plannedMinutes: mins,
+        focusedSeconds: mins * 60,
         missedSeconds: 0,
-        cyclesCompleted: Math.max(1, Math.floor(entry.minutes / 50)),
+        cyclesCompleted: Math.floor(mins / 50),
         checkedInAt: nowIso,
         lastUpdatedAt: nowIso,
         completed: true,
         status: 'completed',
         syncStatus: 'local',
       };
-      const next = [record, ...sessions];
-      setSessions(next);
-      dataAdapter.saveSessions(next);
+
+      let nextList = [record, ...sessionsRef.current];
+      const closedIvs: TimerInterval[] = [];
+      let completedFixed: StudySessionRecord | null = null;
+
+      // Auto-complete active fixed session if combined manual + live seconds now meet its target
+      const manualTotal = getManualSecondsFor(nextList, entry.dateKey, entry.subject);
+      nextList = nextList.map((s) => {
+        if (
+          s.status === 'active' &&
+          !isManualSession(s) &&
+          !isCustomSession(s) &&
+          s.dateKey === entry.dateKey &&
+          s.subject === entry.subject &&
+          s.plannedMinutes * 60 > 0 &&
+          s.focusedSeconds + manualTotal >= s.plannedMinutes * 60
+        ) {
+          completedFixed = {
+            ...s,
+            completed: true,
+            status: 'completed',
+            lastUpdatedAt: nowIso,
+          };
+          return completedFixed;
+        }
+        return s;
+      });
+
+      commitSessions(nextList, true);
+
+      if (completedFixed) {
+        activeIntervalIdRef.current = null;
+        const nextIntervals = intervalsRef.current.map((iv) => {
+          if (!iv.isActive) return iv;
+          const closed: TimerInterval = { ...iv, isActive: false, endAt: nowIso };
+          closedIvs.push(closed);
+          return closed;
+        });
+        commitIntervals(nextIntervals, true);
+      }
+
       if (cloudUserRef.current) {
-        pushSession(cloudUserRef.current.id, record).catch(() => {});
+        const uid = cloudUserRef.current.id;
+        pushSession(uid, record).catch(() => {});
+        if (completedFixed) pushSession(uid, completedFixed).catch(() => {});
+        closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
       }
     },
-    [sessions]
+    [commitSessions, commitIntervals]
   );
 
   const setExamDayOffset = useCallback(
     (dateKey: string, startMinutes: number, durationMinutes: number) => {
-      setExamOffsets((prev) => {
-        const offset = {
-          recoveryStartMinutes: startMinutes,
-          recoveryDurationMinutes: durationMinutes,
-        };
-        const next: ExamOffsetMap = {
-          ...prev,
-          [dateKey]: offset,
-        };
-        dataAdapter.saveExamOffsets(next);
-        if (cloudUserRef.current) {
-          pushExamOffset(cloudUserRef.current.id, dateKey, offset).catch(() => {});
+      if (!isValidDateKey(dateKey) || !Number.isFinite(durationMinutes)) return;
+      const nowIso = new Date().toISOString();
+      const offset = {
+        recoveryStartMinutes: Number.isFinite(startMinutes) ? startMinutes : 900,
+        recoveryDurationMinutes: durationMinutes,
+        updatedAt: nowIso,
+      };
+      const next: ExamOffsetMap = {
+        ...examOffsetsRef.current,
+        [dateKey]: offset,
+      };
+      examOffsetsRef.current = next;
+      setExamOffsets(next);
+      dataAdapter.saveExamOffsets(next);
+
+      // Reconcile matching recovery session's plannedMinutes/completed state cleanly (never truncating focusedSeconds)
+      const currentSessions = sessionsRef.current;
+      const manualSecBySubj = (subject: SubjectCode) =>
+        getManualSecondsFor(currentSessions, dateKey, subject);
+      let touched: StudySessionRecord | null = null;
+      const updatedSessions = currentSessions.map((s) => {
+        if (s.dateKey !== dateKey || s.blockId !== 'recovery' || isManualSession(s) || isCustomSession(s)) {
+          return s;
         }
-        return next;
+        const totalSec = s.focusedSeconds + manualSecBySubj(s.subject);
+        const nowDone = totalSec >= durationMinutes * 60;
+        const nextStatus: StudySessionRecord['status'] = nowDone
+          ? 'completed'
+          : s.status === 'completed'
+            ? 'paused'
+            : s.status;
+        touched = {
+          ...s,
+          plannedMinutes: durationMinutes,
+          completed: nowDone,
+          status: nextStatus,
+          lastUpdatedAt: nowIso,
+        };
+        return touched;
       });
+      if (touched) {
+        commitSessions(updatedSessions, true);
+        if ((touched as StudySessionRecord).status === 'completed' && activeIntervalIdRef.current) {
+          const nextIntervals = intervalsRef.current.map((iv) =>
+            iv.id === activeIntervalIdRef.current ? { ...iv, isActive: false, endAt: nowIso } : iv
+          );
+          activeIntervalIdRef.current = null;
+          commitIntervals(nextIntervals, true);
+        }
+      }
+
+      if (cloudUserRef.current) {
+        const uid = cloudUserRef.current.id;
+        pushExamOffset(uid, dateKey, offset).catch(() => {});
+        if (touched) pushSession(uid, touched).catch(() => {});
+      }
     },
-    []
+    [commitSessions, commitIntervals]
   );
 
   const setPreviewDateTime = useCallback((epochMs: number) => {
@@ -925,19 +1216,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const importData = useCallback((payload: BackupPayload) => {
     dataAdapter.importBackup(payload);
-    setSettings(dataAdapter.getSettings());
-    setSessions(dataAdapter.getSessions());
-    setIntervals(dataAdapter.getIntervals());
-    setExamOffsets(dataAdapter.getExamOffsets());
-  }, []);
+    const nextSettings = dataAdapter.getSettings();
+    const { list: nextSessions } = reconcileOrphanedSessions(dataAdapter.getSessions());
+    const { list: nextIntervals } = reconcileOrphanedIntervals(dataAdapter.getIntervals());
+    const nextOffsets = dataAdapter.getExamOffsets();
+    settingsRef.current = nextSettings;
+    examOffsetsRef.current = nextOffsets;
+    setSettings(nextSettings);
+    commitSessions(nextSessions, true);
+    commitIntervals(nextIntervals, true);
+    setExamOffsets(nextOffsets);
+  }, [commitSessions, commitIntervals]);
 
   const resetAllData = useCallback(() => {
+    syncGenRef.current += 1;
+    activeIntervalIdRef.current = null;
     dataAdapter.clearAll();
-    setSettings(dataAdapter.getSettings());
-    setSessions([]);
-    setIntervals([]);
+    const nextSettings = dataAdapter.getSettings();
+    settingsRef.current = nextSettings;
+    examOffsetsRef.current = {};
+    setSettings(nextSettings);
+    commitSessions([], false);
+    commitIntervals([], false);
     setExamOffsets({});
-  }, []);
+    setSelectedBlockId(null);
+  }, [commitSessions, commitIntervals]);
 
   const value: AppContextValue = {
     route,
@@ -952,6 +1255,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     exitPreviewMode,
     todayStudyBlocks,
     todayCustomBlocks,
+    completedFixedSubjects,
     selectedBlock,
     selectBlock,
     getSessionForBlock,

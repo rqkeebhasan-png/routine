@@ -28,8 +28,8 @@ export const PrecisionDial: React.FC<PrecisionDialProps> = ({
   const tickOuterR = size * 0.485;
   const tickInnerR = size * 0.468;
 
-  const clampedOuter = Math.max(0, Math.min(1, outerProgress));
-  const clampedInner = Math.max(0, Math.min(1, innerProgress));
+  const clampedOuter = Number.isFinite(outerProgress) ? Math.max(0, Math.min(1, outerProgress)) : 0;
+  const clampedInner = Number.isFinite(innerProgress) ? Math.max(0, Math.min(1, innerProgress)) : 0;
 
   const outerCircumference = 2 * Math.PI * outerR;
   const outerDashOffset = outerCircumference * (1 - clampedOuter);
