@@ -21,6 +21,7 @@ export const APPWRITE_CONFIG = {
   collections: {
     userSettings: 'user_settings',
     studySessions: 'study_sessions',
+    timerIntervals: 'timer_intervals',
     topicProgress: 'topic_progress',
     recallNotes: 'recall_notes',
     dailyRules: 'daily_rules',

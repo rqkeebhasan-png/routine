@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { StudySessionRecord } from '../../types';
-import { immutableSessionPermissions, makeAppwriteRowId, mergeSessions } from './syncUtils';
+import type { StudySessionRecord, TimerInterval } from '../../types';
+import {
+  immutableSessionPermissions,
+  makeAppwriteRowId,
+  mergeIntervals,
+  mergeSessions,
+} from './syncUtils';
 
 describe('makeAppwriteRowId', () => {
   it('generates valid deterministic IDs <= 36 chars', () => {
@@ -50,5 +55,42 @@ describe('immutableSessionPermissions', () => {
     expect(perms.some((p) => p.startsWith('read('))).toBe(true);
     expect(perms.some((p) => p.startsWith('update('))).toBe(true);
     expect(perms.some((p) => p.startsWith('delete('))).toBe(false);
+  });
+});
+
+describe('mergeIntervals', () => {
+  it('merges intervals keeping longest duration and chronological order', () => {
+    const a: TimerInterval = {
+      id: 'iv_1',
+      dateKey: '2027-01-01',
+      subject: 'CHE',
+      blockId: 'primary',
+      startAt: '2027-01-01T13:00:00.000Z',
+      endAt: '2027-01-01T13:10:00.000Z',
+      durationSeconds: 600,
+      isActive: true,
+      syncStatus: 'local',
+    };
+    const aRemote: TimerInterval = {
+      ...a,
+      endAt: '2027-01-01T13:20:00.000Z',
+      durationSeconds: 1200,
+      isActive: false,
+    };
+    const b: TimerInterval = {
+      id: 'iv_2',
+      dateKey: '2027-01-01',
+      subject: 'CHE',
+      blockId: 'primary',
+      startAt: '2027-01-01T13:30:00.000Z',
+      endAt: '2027-01-01T13:45:00.000Z',
+      durationSeconds: 900,
+      isActive: false,
+      syncStatus: 'local',
+    };
+    const merged = mergeIntervals([b, a], [aRemote]);
+    expect(merged.map((m) => m.id)).toEqual(['iv_1', 'iv_2']);
+    expect(merged[0].durationSeconds).toBe(1200);
+    expect(merged[0].isActive).toBe(false);
   });
 });

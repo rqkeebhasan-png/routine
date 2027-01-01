@@ -5,6 +5,7 @@ import type {
   BlockId,
   ExamOffsetMap,
   StudySessionRecord,
+  TimerInterval,
 } from '../../types';
 
 // Maps pure dynamic block IDs to the existing Appwrite TablesDB enum values
@@ -36,6 +37,7 @@ import { APPWRITE_CONFIG } from './appwriteConfig';
 import {
   immutableSessionPermissions,
   makeAppwriteRowId,
+  mergeIntervals,
   mergeSessions,
   ownerPermissions,
 } from './syncUtils';
@@ -182,6 +184,27 @@ export async function pushSession(userId: string, session: StudySessionRecord): 
   });
 }
 
+export async function pushInterval(userId: string, interval: TimerInterval): Promise<void> {
+  const db = getAppwriteTablesDB();
+  await db.upsertRow({
+    databaseId: DB_ID,
+    tableId: COL.timerIntervals,
+    rowId: makeAppwriteRowId(userId, interval.id),
+    data: {
+      userId,
+      clientId: interval.id,
+      dateKey: interval.dateKey,
+      subject: interval.subject,
+      blockId: TO_REMOTE_BLOCK_ID[interval.blockId] ?? 'morning',
+      startAt: interval.startAt,
+      endAt: interval.endAt,
+      durationSeconds: Math.max(0, Math.round(interval.durationSeconds)),
+      isActive: Boolean(interval.isActive),
+    },
+    permissions: immutableSessionPermissions(userId),
+  });
+}
+
 export async function pushExamOffset(
   userId: string,
   dateKey: string,
@@ -212,6 +235,7 @@ type AnyRow = Models.DefaultRow;
 export interface MergedSyncResult {
   settings: AppSettings;
   sessions: StudySessionRecord[];
+  intervals: TimerInterval[];
   examOffsets: ExamOffsetMap;
   syncedAt: string;
 }
@@ -223,9 +247,10 @@ export async function syncFullState(
   const db = getAppwriteTablesDB();
   const q = [Query.equal('userId', userId), Query.limit(500)];
 
-  const [settingsRes, sessionsRes, offsetsRes] = await Promise.all([
+  const [settingsRes, sessionsRes, intervalsRes, offsetsRes] = await Promise.all([
     db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.userSettings, queries: q }),
     db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.studySessions, queries: q }),
+    db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.timerIntervals, queries: q }),
     db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.examOffsets, queries: q }),
   ]);
 
@@ -290,7 +315,31 @@ export async function syncFullState(
       .map((s) => pushSession(userId, s))
   );
 
-  // 3. Exam Offsets
+  // 3. Timer Activity Intervals (immutable append-only progression)
+  const remoteIntervals: TimerInterval[] = intervalsRes.rows.map((r) => ({
+    id: String(r.clientId),
+    userId,
+    dateKey: String(r.dateKey),
+    subject: r.subject,
+    blockId: FROM_REMOTE_BLOCK_ID[String(r.blockId)] ?? 'primary',
+    startAt: String(r.startAt),
+    endAt: String(r.endAt),
+    durationSeconds: Number(r.durationSeconds ?? 0),
+    isActive: Boolean(r.isActive),
+    syncStatus: 'synced',
+  }));
+  const mergedIntervals = mergeIntervals(local.intervals ?? [], remoteIntervals);
+  const remoteIntervalMap = new Map(remoteIntervals.map((iv) => [iv.id, iv]));
+  await Promise.all(
+    mergedIntervals
+      .filter((iv) => {
+        const rem = remoteIntervalMap.get(iv.id);
+        return !rem || iv.durationSeconds > rem.durationSeconds || iv.isActive !== rem.isActive;
+      })
+      .map((iv) => pushInterval(userId, iv))
+  );
+
+  // 4. Exam Offsets
   const mergedOffsets: ExamOffsetMap = { ...local.examOffsets };
   for (const r of offsetsRes.rows) {
     const dKey = String(r.dateKey);
@@ -308,6 +357,7 @@ export async function syncFullState(
   return {
     settings: mergedSettings,
     sessions: mergedSessions.map((s) => ({ ...s, syncStatus: 'synced' })),
+    intervals: mergedIntervals.map((iv) => ({ ...iv, syncStatus: 'synced' })),
     examOffsets: mergedOffsets,
     syncedAt: new Date().toISOString(),
   };

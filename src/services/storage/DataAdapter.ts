@@ -3,6 +3,7 @@ import type {
   BackupPayload,
   ExamOffsetMap,
   StudySessionRecord,
+  TimerInterval,
 } from '../../types';
 
 /**
@@ -17,6 +18,9 @@ export interface DataAdapter {
   getSessions(): StudySessionRecord[];
   saveSessions(sessions: StudySessionRecord[]): void;
   upsertSession(session: StudySessionRecord): void;
+
+  getIntervals(): TimerInterval[];
+  saveIntervals(intervals: TimerInterval[]): void;
 
   getExamOffsets(): ExamOffsetMap;
   saveExamOffsets(map: ExamOffsetMap): void;

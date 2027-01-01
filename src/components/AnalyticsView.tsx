@@ -9,6 +9,7 @@ import {
   formatMinutesShort,
   localizeDigits,
 } from '../utils/format';
+import { ActivityTimelineCard } from './ActivityTimelineCard';
 
 export const AnalyticsView: React.FC = () => {
   const { settings, snapshot, sessions, addManualSession } = useApp();
@@ -140,6 +141,9 @@ export const AnalyticsView: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Daily Timer Activity & Subject Progression Timeline */}
+      <ActivityTimelineCard />
 
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

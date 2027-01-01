@@ -167,10 +167,24 @@ export interface ExamOffsetMap {
   };
 }
 
+export interface TimerInterval {
+  id: string;
+  userId?: string;
+  dateKey: string; // YYYY-MM-DD in Asia/Dhaka
+  subject: SubjectCode;
+  blockId: BlockId;
+  startAt: string; // ISO timestamp
+  endAt: string; // ISO timestamp (live-updated while active)
+  durationSeconds: number;
+  isActive: boolean;
+  syncStatus: SyncStatus;
+}
+
 export interface BackupPayload {
   schemaVersion: number;
   exportedAt: string;
   settings: AppSettings;
   sessions: StudySessionRecord[];
+  intervals?: TimerInterval[];
   examOffsets: ExamOffsetMap;
 }

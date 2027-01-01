@@ -3,6 +3,7 @@ import type {
   BackupPayload,
   ExamOffsetMap,
   StudySessionRecord,
+  TimerInterval,
 } from '../../types';
 import { DEFAULT_SETTINGS } from './appwriteConfig';
 import type { DataAdapter } from './DataAdapter';
@@ -13,6 +14,7 @@ const PREFIX = 'pstu_routine_v1_';
 const KEYS = {
   settings: `${PREFIX}settings`,
   sessions: `${PREFIX}sessions`,
+  intervals: `${PREFIX}intervals`,
   examOffsets: `${PREFIX}exam_offsets`,
 } as const;
 
@@ -66,6 +68,15 @@ export class LocalStorageAdapter implements DataAdapter {
     this.saveSessions(list);
   }
 
+  getIntervals(): TimerInterval[] {
+    const list = safeRead<TimerInterval[]>(KEYS.intervals, []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  saveIntervals(intervals: TimerInterval[]): void {
+    safeWrite(KEYS.intervals, intervals);
+  }
+
   getExamOffsets(): ExamOffsetMap {
     return safeRead<ExamOffsetMap>(KEYS.examOffsets, {});
   }
@@ -80,6 +91,7 @@ export class LocalStorageAdapter implements DataAdapter {
       exportedAt: new Date().toISOString(),
       settings: this.getSettings(),
       sessions: this.getSessions(),
+      intervals: this.getIntervals(),
       examOffsets: this.getExamOffsets(),
     };
   }
@@ -90,6 +102,7 @@ export class LocalStorageAdapter implements DataAdapter {
     }
     if (payload.settings) this.saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings });
     if (Array.isArray(payload.sessions)) this.saveSessions(payload.sessions);
+    if (Array.isArray(payload.intervals)) this.saveIntervals(payload.intervals);
     if (payload.examOffsets) this.saveExamOffsets(payload.examOffsets);
   }
 

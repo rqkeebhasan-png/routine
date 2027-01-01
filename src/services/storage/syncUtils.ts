@@ -1,5 +1,5 @@
 import { Permission, Role } from 'appwrite';
-import type { StudySessionRecord } from '../../types';
+import type { StudySessionRecord, TimerInterval } from '../../types';
 
 /**
  * Generates a deterministic, valid Appwrite row ID (always 32 chars: 'r' + 31 hex chars)
@@ -97,5 +97,38 @@ export function mergeSessions(
 
   return Array.from(map.values()).sort(
     (a, b) => toMs(b.lastUpdatedAt) - toMs(a.lastUpdatedAt)
+  );
+}
+
+/**
+ * Merges immutable timer activity intervals by `id`, keeping max durationSeconds
+ * and latest endAt across devices.
+ */
+export function mergeIntervals(
+  local: TimerInterval[],
+  remote: TimerInterval[]
+): TimerInterval[] {
+  const map = new Map<string, TimerInterval>();
+  for (const r of remote) {
+    map.set(r.id, { ...r, syncStatus: 'synced' });
+  }
+  for (const l of local) {
+    const existing = map.get(l.id);
+    if (!existing) {
+      map.set(l.id, l);
+      continue;
+    }
+    const localLonger = l.durationSeconds >= existing.durationSeconds;
+    const winner = localLonger ? l : existing;
+    map.set(l.id, {
+      ...winner,
+      durationSeconds: Math.max(l.durationSeconds, existing.durationSeconds),
+      endAt: toMs(l.endAt) >= toMs(existing.endAt) ? l.endAt : existing.endAt,
+      isActive: l.isActive && existing.isActive,
+      syncStatus: localLonger ? l.syncStatus : 'synced',
+    });
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => toMs(a.startAt) - toMs(b.startAt)
   );
 }

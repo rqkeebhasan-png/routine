@@ -5,6 +5,7 @@ import { dataAdapter } from '../services/storage';
 import {
   getCurrentCloudUser,
   pushExamOffset,
+  pushInterval,
   pushSession,
   pushSettings,
   signInWithEmail,
@@ -22,6 +23,7 @@ import type {
   SubjectBlock,
   SubjectCode,
   TimerClockSnapshot,
+  TimerInterval,
   ViewRoute,
 } from '../types';
 import { playChime, showBrowserNotification } from '../utils/audio';
@@ -73,6 +75,7 @@ interface AppContextValue {
 
   // Sessions & Timer Controls
   sessions: StudySessionRecord[];
+  intervals: TimerInterval[];
   runningSession: StudySessionRecord | null;
   startBlock: (block: SubjectBlock) => void;
   pauseBlock: (block?: SubjectBlock) => void;
@@ -114,6 +117,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [settings, setSettings] = useState<AppSettings>(() => dataAdapter.getSettings());
   const [sessions, setSessions] = useState<StudySessionRecord[]>(() => dataAdapter.getSessions());
+  const [intervals, setIntervals] = useState<TimerInterval[]>(() => dataAdapter.getIntervals());
   const [examOffsets, setExamOffsets] = useState<ExamOffsetMap>(() => dataAdapter.getExamOffsets());
   const [selectedBlockId, setSelectedBlockId] = useState<SubjectBlock['id'] | null>(null);
 
@@ -344,6 +348,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Live 1-second timer tick for the currently running continuous subject block
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
+  const intervalsRef = useRef(intervals);
+  intervalsRef.current = intervals;
   const runningRef = useRef(runningSession);
   runningRef.current = runningSession;
   const settingsRef = useRef(settings);
@@ -370,9 +376,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (cloudUserRef.current) {
           pushSession(cloudUserRef.current.id, paused).catch(() => {});
         }
+        // Close any active interval cleanly on midnight rollover
+        const closedRollover: TimerInterval[] = [];
+        const nextIvRoll = intervalsRef.current.map((iv) => {
+          if (!iv.isActive) return iv;
+          const closed = { ...iv, isActive: false, endAt: new Date().toISOString() };
+          closedRollover.push(closed);
+          return closed;
+        });
+        if (closedRollover.length > 0) {
+          setIntervals(nextIvRoll);
+          dataAdapter.saveIntervals(nextIvRoll);
+          if (cloudUserRef.current) {
+            closedRollover.forEach((iv) => pushInterval(cloudUserRef.current!.id, iv).catch(() => {}));
+          }
+        }
         return;
       }
 
+      const nowIso = new Date().toISOString();
       const nextFocused = current.focusedSeconds + 1;
       const targetSec = current.plannedMinutes * 60;
       const reachedEnd = nextFocused >= targetSec;
@@ -383,8 +405,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cyclesCompleted: Math.floor((reachedEnd ? targetSec : nextFocused) / 3000),
         completed: reachedEnd,
         status: reachedEnd ? 'completed' : 'active',
-        lastUpdatedAt: new Date().toISOString(),
+        lastUpdatedAt: nowIso,
       };
+
+      // Update active timer activity interval live
+      let changedIv: TimerInterval | null = null;
+      const nextIntervals = intervalsRef.current.map((iv) => {
+        if (!iv.isActive || iv.dateKey !== current.dateKey || iv.blockId !== current.blockId) {
+          return iv;
+        }
+        changedIv = {
+          ...iv,
+          endAt: nowIso,
+          durationSeconds: iv.durationSeconds + 1,
+          isActive: !reachedEnd,
+        };
+        return changedIv;
+      });
+      if (changedIv) {
+        setIntervals(nextIntervals);
+        if (reachedEnd || nextFocused % 10 === 0) {
+          dataAdapter.saveIntervals(nextIntervals);
+        }
+        if (cloudUserRef.current && (reachedEnd || nextFocused % 30 === 0)) {
+          pushInterval(cloudUserRef.current.id, changedIv).catch(() => {});
+        }
+      }
 
       // Chime & optional notification on 50m/10m rhythm mark or full block completion
       const st = settingsRef.current;
@@ -438,10 +484,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const merged = await syncFullState(user.id, localBackup);
       dataAdapter.saveSettings(merged.settings);
       dataAdapter.saveSessions(merged.sessions);
+      dataAdapter.saveIntervals(merged.intervals);
       dataAdapter.saveExamOffsets(merged.examOffsets);
 
       setSettings(merged.settings);
       setSessions(merged.sessions);
+      setIntervals(merged.intervals);
       setExamOffsets(merged.examOffsets);
       setCloudLastSyncedAt(merged.syncedAt);
       setCloudSyncState('synced');
@@ -597,10 +645,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setSessions(nextList);
       dataAdapter.saveSessions(nextList);
+
+      // Close any previously active intervals and open a fresh interval for this start
+      const closedIvs: TimerInterval[] = [];
+      const newInterval: TimerInterval = {
+        id: makeId('iv'),
+        dateKey: block.dateKey,
+        subject: block.subject,
+        blockId: block.id,
+        startAt: nowIso,
+        endAt: nowIso,
+        durationSeconds: 0,
+        isActive: true,
+        syncStatus: 'local',
+      };
+      const nextIntervals = [
+        newInterval,
+        ...intervalsRef.current.map((iv) => {
+          if (!iv.isActive) return iv;
+          const closed: TimerInterval = { ...iv, isActive: false, endAt: nowIso };
+          closedIvs.push(closed);
+          return closed;
+        }),
+      ];
+      setIntervals(nextIntervals);
+      dataAdapter.saveIntervals(nextIntervals);
+
       if (cloudUserRef.current) {
         const uid = cloudUserRef.current.id;
         pushSession(uid, target).catch(() => {});
         pausedOthers.forEach((p) => pushSession(uid, p).catch(() => {}));
+        pushInterval(uid, newInterval).catch(() => {});
+        closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
       }
     },
     [previewBase, sessions]
@@ -612,16 +688,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? getSessionForBlock(block.dateKey, block)
         : runningSession ?? selectedSession;
       if (!target || target.status !== 'active') return;
+      const nowIso = new Date().toISOString();
       const updated: StudySessionRecord = {
         ...target,
         status: 'paused',
-        lastUpdatedAt: new Date().toISOString(),
+        lastUpdatedAt: nowIso,
       };
       const next = sessions.map((s) => (s.id === target.id ? updated : s));
       setSessions(next);
       dataAdapter.saveSessions(next);
+
+      const closedIvs: TimerInterval[] = [];
+      const nextIntervals = intervalsRef.current.map((iv) => {
+        if (!iv.isActive) return iv;
+        const closed: TimerInterval = { ...iv, isActive: false, endAt: nowIso };
+        closedIvs.push(closed);
+        return closed;
+      });
+      setIntervals(nextIntervals);
+      dataAdapter.saveIntervals(nextIntervals);
+
       if (cloudUserRef.current) {
-        pushSession(cloudUserRef.current.id, updated).catch(() => {});
+        const uid = cloudUserRef.current.id;
+        pushSession(uid, updated).catch(() => {});
+        closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
       }
     },
     [getSessionForBlock, runningSession, selectedSession, sessions]
@@ -695,6 +785,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dataAdapter.importBackup(payload);
     setSettings(dataAdapter.getSettings());
     setSessions(dataAdapter.getSessions());
+    setIntervals(dataAdapter.getIntervals());
     setExamOffsets(dataAdapter.getExamOffsets());
   }, []);
 
@@ -702,6 +793,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dataAdapter.clearAll();
     setSettings(dataAdapter.getSettings());
     setSessions([]);
+    setIntervals([]);
     setExamOffsets({});
   }, []);
 
@@ -726,6 +818,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     selectedProgress,
     selectedRhythm,
     sessions,
+    intervals,
     runningSession,
     startBlock,
     pauseBlock,
