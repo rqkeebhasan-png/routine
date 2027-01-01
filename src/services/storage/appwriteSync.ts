@@ -33,7 +33,12 @@ const FROM_REMOTE_BLOCK_ID: Record<string, BlockId> = {
 };
 import { getAppwriteAccount, getAppwriteTablesDB } from './appwriteClient';
 import { APPWRITE_CONFIG } from './appwriteConfig';
-import { makeAppwriteRowId, mergeSessions, ownerPermissions } from './syncUtils';
+import {
+  immutableSessionPermissions,
+  makeAppwriteRowId,
+  mergeSessions,
+  ownerPermissions,
+} from './syncUtils';
 
 const DB_ID = APPWRITE_CONFIG.databaseId;
 const COL = APPWRITE_CONFIG.collections;
@@ -173,21 +178,8 @@ export async function pushSession(userId: string, session: StudySessionRecord): 
       status: session.status,
       pauseReason: session.pauseReason ?? null,
     },
-    permissions: ownerPermissions(userId),
+    permissions: immutableSessionPermissions(userId),
   });
-}
-
-export async function removeSession(userId: string, sessionId: string): Promise<void> {
-  const db = getAppwriteTablesDB();
-  try {
-    await db.deleteRow({
-      databaseId: DB_ID,
-      tableId: COL.studySessions,
-      rowId: makeAppwriteRowId(userId, sessionId),
-    });
-  } catch {
-    // Ignore if never synced
-  }
 }
 
 export async function pushExamOffset(

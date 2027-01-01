@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudySessionRecord } from '../../types';
-import { makeAppwriteRowId, mergeSessions } from './syncUtils';
+import { immutableSessionPermissions, makeAppwriteRowId, mergeSessions } from './syncUtils';
 
 describe('makeAppwriteRowId', () => {
   it('generates valid deterministic IDs <= 36 chars', () => {
@@ -41,5 +41,14 @@ describe('mergeSessions', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].focusedSeconds).toBe(3200);
     expect(merged[0].cyclesCompleted).toBe(1);
+  });
+});
+
+describe('immutableSessionPermissions', () => {
+  it('grants read and update to owner only and forbids delete', () => {
+    const perms = immutableSessionPermissions('user_abc');
+    expect(perms.some((p) => p.startsWith('read('))).toBe(true);
+    expect(perms.some((p) => p.startsWith('update('))).toBe(true);
+    expect(perms.some((p) => p.startsWith('delete('))).toBe(false);
   });
 });

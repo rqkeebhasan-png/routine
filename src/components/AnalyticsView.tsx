@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, Flame, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
+import { BarChart3, Flame, Lock, Plus, Target, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CORE_STUDY_SUBJECTS, ROUTINE_PHASES, SUBJECTS } from '../data/studyPlan';
 import { getDateRangeKeys } from '../engine/timerEngine';
@@ -11,7 +11,7 @@ import {
 } from '../utils/format';
 
 export const AnalyticsView: React.FC = () => {
-  const { settings, snapshot, sessions, addManualSession, deleteSession } = useApp();
+  const { settings, snapshot, sessions, addManualSession } = useApp();
   const isBn = settings.language === 'bn';
 
   const [manualDate, setManualDate] = useState(snapshot.dateKey);
@@ -358,10 +358,19 @@ export const AnalyticsView: React.FC = () => {
 
       {/* Session History Table */}
       <section className="card-surface rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
-          <h2 className="text-sm font-semibold">
-            {isBn ? 'সেশন ইতিহাস' : 'Session History'}
-          </h2>
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold">
+              {isBn ? 'সেশন ইতিহাস' : 'Session History'}
+            </h2>
+            <span
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full card-inset text-[var(--text-muted)]"
+              title={isBn ? 'সেশন ইতিহাস মুছে ফেলা যাবে না' : 'Session history is permanent and cannot be deleted'}
+            >
+              <Lock className="w-2.5 h-2.5" />
+              {isBn ? 'স্থায়ী' : 'Locked'}
+            </span>
+          </div>
           <span className="font-clock text-xs text-[var(--text-muted)]">
             {localizeDigits(sessions.length, settings.numerals)}{' '}
             {isBn ? 'টি রেকর্ড' : sessions.length === 1 ? 'entry' : 'entries'}
@@ -371,8 +380,8 @@ export const AnalyticsView: React.FC = () => {
         {sessions.length === 0 ? (
           <div className="p-8 text-center text-xs text-[var(--text-muted)]">
             {isBn
-              ? 'কোনো সেশন এখনো লগ করা হয়নি। টাইমারে "চেক-ইন" করো অথবা উপরের ফর্ম থেকে অফলাইন সেশন যোগ করো।'
-              : 'No sessions logged yet. Check in during an active block or log an offline session above.'}
+              ? 'কোনো সেশন এখনো লগ করা হয়নি। টাইমারে একটি ব্লক শুরু করো অথবা উপরের ফর্ম থেকে অফলাইন সেশন যোগ করো।'
+              : 'No sessions logged yet. Start a subject block on the Timer view or log an offline session above.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -383,12 +392,11 @@ export const AnalyticsView: React.FC = () => {
                   <th className="py-2.5 px-4">{isBn ? 'বিষয়' : 'Subject'}</th>
                   <th className="py-2.5 px-4">{isBn ? 'ব্লক' : 'Block'}</th>
                   <th className="py-2.5 px-4">{isBn ? 'ফোকাস' : 'Focused'}</th>
-                  <th className="py-2.5 px-4">{isBn ? 'দেরি/মিস' : 'Away'}</th>
-                  <th className="py-2.5 px-4 text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
+                  <th className="py-2.5 px-4 text-right">{isBn ? 'অবস্থা' : 'Status'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {sessions.slice(0, 30).map((s) => {
+                {sessions.slice(0, 50).map((s) => {
                   const meta = SUBJECTS[s.subject];
                   return (
                     <tr key={s.id} className="hover:bg-[var(--bg-inset)]/30 transition-colors">
@@ -409,17 +417,28 @@ export const AnalyticsView: React.FC = () => {
                       <td className="py-3 px-4 font-clock text-emerald-500 font-semibold">
                         {formatMinutesShort(s.focusedSeconds / 60, settings.language, settings.numerals)}
                       </td>
-                      <td className="py-3 px-4 font-clock text-[var(--text-muted)]">
-                        {formatMinutesShort(s.missedSeconds / 60, settings.language, settings.numerals)}
-                      </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() => deleteSession(s.id)}
-                          className="p-1 text-[var(--text-muted)] hover:text-rose-500 transition-colors"
-                          aria-label="Delete session"
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${
+                            s.completed
+                              ? 'bg-emerald-500/12 text-emerald-500'
+                              : s.status === 'active'
+                                ? 'bg-amber-500/12 text-amber-500'
+                                : 'card-inset text-[var(--text-muted)]'
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          {s.completed
+                            ? isBn
+                              ? 'সম্পন্ন'
+                              : 'Completed'
+                            : s.status === 'active'
+                              ? isBn
+                                ? 'চলছে'
+                                : 'Running'
+                              : isBn
+                                ? 'পজ'
+                                : 'Paused'}
+                        </span>
                       </td>
                     </tr>
                   );

@@ -45,6 +45,17 @@ export function ownerPermissions(userId: string): string[] {
   ];
 }
 
+/**
+ * Immutable session permissions: owner can read and update progress,
+ * but NOBODY can delete session history rows.
+ */
+export function immutableSessionPermissions(userId: string): string[] {
+  return [
+    Permission.read(Role.user(userId)),
+    Permission.update(Role.user(userId)),
+  ];
+}
+
 function toMs(iso?: string): number {
   if (!iso) return 0;
   const t = Date.parse(iso);

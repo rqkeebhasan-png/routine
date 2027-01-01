@@ -9,7 +9,6 @@ import {
   Maximize2,
   Pause,
   Play,
-  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -44,7 +43,6 @@ export const TimerView: React.FC = () => {
     startBlock,
     pauseBlock,
     completeBlock,
-    resetBlockProgress,
     navigate,
     setZenMode,
     isPreviewMode,
@@ -94,16 +92,6 @@ export const TimerView: React.FC = () => {
     : null;
 
   const examBlockToday = snapshot.schedule.blocks.find((b) => b.kind === 'exam') ?? null;
-
-  const handleResetBlock = () => {
-    if (!selectedBlock) return;
-    const ok = window.confirm(
-      isBn
-        ? `আজকের ${SUBJECTS[selectedBlock.subject].nameBn} ব্লকের সময় রিসেট করতে চাও?`
-        : `Reset today's logged timer progress for ${SUBJECTS[selectedBlock.subject].nameEn}?`
-    );
-    if (ok) resetBlockProgress(selectedBlock);
-  };
 
   return (
     <div className="space-y-6">
@@ -337,17 +325,6 @@ export const TimerView: React.FC = () => {
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       {isBn ? 'সম্পন্ন' : 'Mark Done'}
-                    </button>
-                  )}
-
-                  {selectedElapsedSeconds > 0 && !isPreviewMode && (
-                    <button
-                      onClick={handleResetBlock}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl card-inset text-xs font-medium text-[var(--text-muted)] hover:text-rose-500 transition-colors"
-                      title={isBn ? 'ব্লক রিসেট' : 'Reset block'}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      {isBn ? 'রিসেট' : 'Reset'}
                     </button>
                   )}
                 </div>

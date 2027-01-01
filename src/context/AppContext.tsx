@@ -7,7 +7,6 @@ import {
   pushExamOffset,
   pushSession,
   pushSettings,
-  removeSession,
   signInWithEmail,
   signOutCloudUser,
   signUpWithEmail,
@@ -78,14 +77,12 @@ interface AppContextValue {
   startBlock: (block: SubjectBlock) => void;
   pauseBlock: (block?: SubjectBlock) => void;
   completeBlock: (block: SubjectBlock) => void;
-  resetBlockProgress: (block: SubjectBlock) => void;
   addManualSession: (entry: {
     dateKey: string;
     subject: SubjectCode;
     minutes: number;
     blockId: StudySessionRecord['blockId'];
   }) => void;
-  deleteSession: (id: string) => void;
 
   // Exam Day Recovery Duration Overrides (4–5h per PDF)
   examOffsets: ExamOffsetMap;
@@ -678,20 +675,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [previewBase, getSessionForBlock, sessions]
   );
 
-  const resetBlockProgress = useCallback(
-    (block: SubjectBlock) => {
-      const existing = getSessionForBlock(block.dateKey, block);
-      if (!existing) return;
-      const next = sessions.filter((s) => s.id !== existing.id);
-      setSessions(next);
-      dataAdapter.saveSessions(next);
-      if (cloudUserRef.current) {
-        removeSession(cloudUserRef.current.id, existing.id).catch(() => {});
-      }
-    },
-    [getSessionForBlock, sessions]
-  );
-
   const addManualSession = useCallback(
     (entry: {
       dateKey: string;
@@ -720,18 +703,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dataAdapter.saveSessions(next);
       if (cloudUserRef.current) {
         pushSession(cloudUserRef.current.id, record).catch(() => {});
-      }
-    },
-    [sessions]
-  );
-
-  const deleteSession = useCallback(
-    (id: string) => {
-      const next = sessions.filter((s) => s.id !== id);
-      setSessions(next);
-      dataAdapter.saveSessions(next);
-      if (cloudUserRef.current) {
-        removeSession(cloudUserRef.current.id, id).catch(() => {});
       }
     },
     [sessions]
@@ -807,9 +778,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     startBlock,
     pauseBlock,
     completeBlock,
-    resetBlockProgress,
     addManualSession,
-    deleteSession,
     examOffsets,
     setExamDayOffset,
     exportData,
