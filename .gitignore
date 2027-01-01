@@ -30,6 +30,11 @@ yarn-error.log*
 coverage
 .vitest
 
+# Android signing keys (NEVER commit private keys)
+*.keystore
+*.jks
+key.properties
+
 # Local reference source files (kept locally, not committed to public repo)
 appwrite backend.txt
 github repo.txt

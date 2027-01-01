@@ -53,17 +53,29 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Build Android APK (Gradle)
+      - name: Build Android APK (Signed Release if secrets set, else Debug)
         working-directory: android
         env:
           APP_BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
           APP_VERSION: ${{ steps.meta.outputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-
-      - name: Copy & rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk fixed-timer.apk
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected — building signed release APK for seamless in-place updates."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../fixed-timer.apk
+            rm -f "$RUNNER_TEMP/release.keystore"
+          else
+            echo "::notice::ANDROID_KEYSTORE_* secrets not configured yet — falling back to debug APK."
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../fixed-timer.apk
+          fi
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
