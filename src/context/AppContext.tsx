@@ -76,7 +76,6 @@ interface AppContextValue {
   runningSession: StudySessionRecord | null;
   startBlock: (block: SubjectBlock) => void;
   pauseBlock: (block?: SubjectBlock) => void;
-  completeBlock: (block: SubjectBlock) => void;
   addManualSession: (entry: {
     dateKey: string;
     subject: SubjectCode;
@@ -628,53 +627,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [getSessionForBlock, runningSession, selectedSession, sessions]
   );
 
-  const completeBlock = useCallback(
-    (block: SubjectBlock) => {
-      if (previewBase) return;
-      const nowIso = new Date().toISOString();
-      const existing = getSessionForBlock(block.dateKey, block);
-      let updated: StudySessionRecord;
-      let next: StudySessionRecord[];
-      if (existing) {
-        updated = {
-          ...existing,
-          plannedMinutes: block.durationMinutes,
-          focusedSeconds: Math.max(existing.focusedSeconds, block.durationSeconds),
-          cyclesCompleted: Math.floor(
-            Math.max(existing.focusedSeconds, block.durationSeconds) / 3000
-          ),
-          status: 'completed',
-          completed: true,
-          lastUpdatedAt: nowIso,
-        };
-        next = sessions.map((s) => (s.id === existing.id ? updated : s));
-      } else {
-        updated = {
-          id: makeId('blk'),
-          dateKey: block.dateKey,
-          blockId: block.id,
-          subject: block.subject,
-          plannedMinutes: block.durationMinutes,
-          focusedSeconds: block.durationSeconds,
-          missedSeconds: 0,
-          cyclesCompleted: Math.floor(block.durationSeconds / 3000),
-          checkedInAt: nowIso,
-          lastUpdatedAt: nowIso,
-          completed: true,
-          status: 'completed',
-          syncStatus: 'local',
-        };
-        next = [updated, ...sessions];
-      }
-      setSessions(next);
-      dataAdapter.saveSessions(next);
-      if (cloudUserRef.current) {
-        pushSession(cloudUserRef.current.id, updated).catch(() => {});
-      }
-    },
-    [previewBase, getSessionForBlock, sessions]
-  );
-
   const addManualSession = useCallback(
     (entry: {
       dateKey: string;
@@ -777,7 +729,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     runningSession,
     startBlock,
     pauseBlock,
-    completeBlock,
     addManualSession,
     examOffsets,
     setExamDayOffset,

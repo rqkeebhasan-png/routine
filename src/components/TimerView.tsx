@@ -42,7 +42,6 @@ export const TimerView: React.FC = () => {
     selectedRhythm,
     startBlock,
     pauseBlock,
-    completeBlock,
     navigate,
     setZenMode,
     isPreviewMode,
@@ -316,17 +315,6 @@ export const TimerView: React.FC = () => {
                           : 'Start Timer'}
                     </button>
                   ) : null}
-
-                  {!isSelectedCompleted && (
-                    <button
-                      onClick={() => completeBlock(selectedBlock)}
-                      disabled={isPreviewMode}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-500 text-sm font-semibold hover:bg-emerald-500/25 disabled:opacity-45 transition-colors"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      {isBn ? 'সম্পন্ন' : 'Mark Done'}
-                    </button>
-                  )}
                 </div>
 
                 {isPreviewMode && (
