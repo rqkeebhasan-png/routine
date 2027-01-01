@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, Calendar, CheckCircle2, Eye, Sparkles } from 'lucide-react';
+import { AlertCircle, Calendar, CheckCircle2, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PLAN_META, ROUTINE_PHASES, SUBJECTS } from '../data/studyPlan';
-import { getDateRangeKeys, resolveDailySchedule, toEpochMs } from '../engine/timerEngine';
+import { getDateRangeKeys, resolveDailySchedule } from '../engine/timerEngine';
 import {
   formatDateKey,
   formatHours,
@@ -17,8 +17,6 @@ export const ScheduleView: React.FC = () => {
     sessions,
     examOffsets,
     setExamDayOffset,
-    setPreviewDateTime,
-    navigate,
   } = useApp();
 
   const isBn = settings.language === 'bn';
@@ -51,25 +49,13 @@ export const ScheduleView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            {isBn ? 'দিনভিত্তিক রুটিন' : 'Day-by-Day Schedule'}
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">
-            {isBn ? PLAN_META.subtitleBn : PLAN_META.subtitleEn}
-          </p>
-        </div>
-        <button
-          onClick={() => {
-            setPreviewDateTime(toEpochMs(selectedDate, 9 * 60, settings.timezoneLock));
-            navigate('timer');
-          }}
-          className="self-start sm:self-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-xl card-surface text-xs font-semibold hover:border-[var(--border-strong)] transition-colors"
-        >
-          <Eye className="w-3.5 h-3.5 text-amber-500" />
-          {isBn ? 'এই দিনটি টাইমারে দেখুন' : 'Preview This Day'}
-        </button>
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+          {isBn ? 'দিনভিত্তিক রুটিন' : 'Day-by-Day Schedule'}
+        </h1>
+        <p className="text-sm text-[var(--text-secondary)] mt-1">
+          {isBn ? PLAN_META.subtitleBn : PLAN_META.subtitleEn}
+        </p>
       </div>
 
       {/* PDF Allocation Reference Cards */}
