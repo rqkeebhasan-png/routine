@@ -247,7 +247,7 @@ export const TimerView: React.FC = () => {
                 </div>
 
                 {/* Dual-Ring Precision SVG Dial */}
-                <div className="w-full max-w-[300px] sm:max-w-[320px] my-1">
+                <div className="w-full max-w-[270px] sm:max-w-[320px] my-1">
                   <PrecisionDial
                     size={310}
                     outerProgress={selectedProgress}
@@ -265,7 +265,7 @@ export const TimerView: React.FC = () => {
                           ? 'বাকি সময়'
                           : 'Remaining'}
                     </div>
-                    <div className="font-clock text-[40px] sm:text-[46px] font-bold leading-none tracking-tight text-[var(--text-primary)]">
+                    <div className="font-clock text-[34px] sm:text-[46px] font-bold leading-none tracking-tight text-[var(--text-primary)]">
                       {formatHMS(selectedRemainingSeconds, settings.numerals)}
                     </div>
                     <div className="text-xs text-[var(--text-secondary)] mt-2.5 font-clock">

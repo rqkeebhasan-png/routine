@@ -50,7 +50,7 @@ export const ZenOverlay: React.FC = () => {
       : subj.color;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#080A0D] text-[#F3F4F6] flex flex-col justify-between p-6 sm:p-10 select-none">
+    <div className="fixed inset-0 z-50 bg-[#080A0D] text-[#F3F4F6] flex flex-col justify-between px-5 sm:px-10 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] select-none overflow-hidden">
       <div
         className="pointer-events-none fixed inset-0 opacity-20 transition-colors duration-700"
         style={{
@@ -113,26 +113,28 @@ export const ZenOverlay: React.FC = () => {
           </div>
         </div>
 
-        <PrecisionDial
-          size={360}
-          outerProgress={selectedProgress}
-          innerProgress={selectedRhythm.cycleProgress}
-          outerColor={color}
-          showInner={!isCompleted}
-        >
-          <div className="font-clock text-5xl sm:text-[54px] font-bold tracking-tight leading-none text-white">
-            {formatHMS(selectedRemainingSeconds, settings.numerals)}
-          </div>
-          <div className="font-clock text-xs text-slate-400 mt-4">
-            {formatHMS(selectedElapsedSeconds, settings.numerals)} /{' '}
-            {formatHMS(selectedBlock.durationSeconds, settings.numerals)}
-          </div>
-          {!isCompleted && (
-            <div className="font-clock text-[11px] text-slate-500 mt-1.5">
-              50/10: {formatMS(selectedRhythm.cycleRemainingSeconds, settings.numerals)}
+        <div className="w-full max-w-[300px] sm:max-w-[360px]">
+          <PrecisionDial
+            size={360}
+            outerProgress={selectedProgress}
+            innerProgress={selectedRhythm.cycleProgress}
+            outerColor={color}
+            showInner={!isCompleted}
+          >
+            <div className="font-clock text-4xl sm:text-[52px] font-bold tracking-tight leading-none text-white">
+              {formatHMS(selectedRemainingSeconds, settings.numerals)}
             </div>
-          )}
-        </PrecisionDial>
+            <div className="font-clock text-[11px] sm:text-xs text-slate-400 mt-3 sm:mt-4">
+              {formatHMS(selectedElapsedSeconds, settings.numerals)} /{' '}
+              {formatHMS(selectedBlock.durationSeconds, settings.numerals)}
+            </div>
+            {!isCompleted && (
+              <div className="font-clock text-[10px] sm:text-[11px] text-slate-500 mt-1.5">
+                50/10: {formatMS(selectedRhythm.cycleRemainingSeconds, settings.numerals)}
+              </div>
+            )}
+          </PrecisionDial>
+        </div>
       </div>
 
       {/* Bottom Action */}

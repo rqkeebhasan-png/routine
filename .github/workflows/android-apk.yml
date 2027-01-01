@@ -1,0 +1,85 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & Test
+        run: npm run typecheck && npm test
+
+      - name: Set build metadata
+        id: meta
+        run: |
+          echo "build_number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build web bundle (with version.json)
+        run: npm run build
+        env:
+          APP_BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+          VITE_APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
+          VITE_APPWRITE_PROJECT_ID: 6b3799fd0001bf6e8164
+          VITE_APPWRITE_DATABASE_ID: routine_db
+          VITE_ENABLE_APPWRITE_SYNC: 'true'
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Android APK (Gradle)
+        working-directory: android
+        env:
+          APP_BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Copy & rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk fixed-timer.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixed-timer-apk
+          path: fixed-timer.apk
+
+      - name: Publish latest APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Fixed Timer Android APK v${{ steps.meta.outputs.version }} (Build #${{ steps.meta.outputs.build_number }})
+          body: |
+            Automated Android APK build for **PSTU CSE Fixed Timer** (`main` @ `${{ github.sha }}`).
+
+            - Download `fixed-timer.apk` below and open it on your Android phone to install.
+            - In-app update notifications automatically point here whenever a newer build ships.
+          make_latest: 'true'
+          files: fixed-timer.apk

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Fixed Timer</string>
+    <string name="title_activity_main">Fixed Timer</string>
+    <string name="package_name">com.pstucse.fixedtimer</string>
+    <string name="custom_url_scheme">com.pstucse.fixedtimer</string>
+</resources>

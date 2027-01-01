@@ -6,6 +6,7 @@ import { Layout } from './components/Layout';
 import { ScheduleView } from './components/ScheduleView';
 import { SettingsView } from './components/SettingsView';
 import { TimerView } from './components/TimerView';
+import { UpdateBanner } from './components/UpdateBanner';
 import { ZenOverlay } from './components/ZenOverlay';
 import { AppProvider, useApp } from './context/AppContext';
 
@@ -14,6 +15,7 @@ const AppContent: React.FC = () => {
 
   return (
     <>
+      <UpdateBanner />
       <Layout>
         {route === 'timer' && <TimerView />}
         {route === 'schedule' && <ScheduleView />}

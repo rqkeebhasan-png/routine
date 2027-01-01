@@ -71,6 +71,8 @@
   button,
   [role="button"] {
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 
   button:focus-visible,

@@ -50,7 +50,7 @@ export const AuthModal: React.FC = () => {
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md card-surface rounded-3xl p-6 sm:p-7 relative shadow-2xl">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto card-surface rounded-3xl p-5 sm:p-7 relative shadow-2xl">
         <button
           onClick={closeAuthModal}
           className="absolute top-4 right-4 w-8 h-8 rounded-lg card-inset flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"

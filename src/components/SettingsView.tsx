@@ -3,11 +3,22 @@ import {
   Bell,
   Cloud,
   CloudOff,
+  Download,
   LogOut,
   RefreshCw,
+  Smartphone,
   Volume2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import {
+  CURRENT_APP_BUILD,
+  CURRENT_APP_VERSION,
+  DEFAULT_APK_DOWNLOAD_URL,
+  checkForAppUpdate,
+  isAndroidNativeApp,
+  triggerAppUpdate,
+  type AppVersionManifest,
+} from '../services/appUpdate';
 import { APPWRITE_CONFIG } from '../services/storage';
 import type { ChimeStyle } from '../types';
 import { playChime, requestNotificationPermission } from '../utils/audio';
@@ -27,10 +38,36 @@ export const SettingsView: React.FC = () => {
 
   const isBn = settings.language === 'bn';
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<AppVersionManifest | null>(null);
 
   const flash = (msg: string) => {
     setStatusMsg(msg);
     window.setTimeout(() => setStatusMsg(null), 3500);
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForAppUpdate();
+      if (res.hasUpdate && res.manifest) {
+        setAvailableUpdate(res.manifest);
+        flash(
+          isBn
+            ? `নতুন আপডেট পাওয়া গেছে: v${res.manifest.version} (#${res.manifest.buildNumber})`
+            : `Update available: v${res.manifest.version} (#${res.manifest.buildNumber})`
+        );
+      } else {
+        setAvailableUpdate(null);
+        flash(
+          isBn
+            ? `তুমি সর্বশেষ ভার্সন ব্যবহার করছো (v${CURRENT_APP_VERSION})`
+            : `You are up to date (v${CURRENT_APP_VERSION} · Build #${CURRENT_APP_BUILD}).`
+        );
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   const handleEnableNotifications = async () => {
@@ -372,6 +409,65 @@ export const SettingsView: React.FC = () => {
             ? 'কোনো সিক্রেট কী ফ্রন্টএন্ড কোডে নেই। প্রতিটি রো কেবল তোমার অ্যাকাউন্ট থেকেই অ্যাক্সেসযোগ্য (owner-only row security)।'
             : 'No secret keys exist in frontend code. All synced TablesDB tables enforce owner-only row security.'}
         </p>
+      </section>
+
+      {/* App Version & Updates */}
+      <section className="card-surface rounded-2xl p-5 space-y-3">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl card-inset flex items-center justify-center">
+              <Smartphone className="w-4 h-4 text-amber-500" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold">
+                {isBn ? 'অ্যাপ ভার্সন ও আপডেট' : 'App Version & Updates'}
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] font-clock">
+                v{CURRENT_APP_VERSION} · Build #{CURRENT_APP_BUILD} ·{' '}
+                {isAndroidNativeApp() ? 'Android APK' : 'Web App'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleCheckUpdate}
+            disabled={checkingUpdate}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl card-inset text-xs font-semibold hover:border-[var(--border-strong)] disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-amber-500 ${checkingUpdate ? 'animate-spin' : ''}`} />
+            {isBn ? 'আপডেট চেক করো' : 'Check for Updates'}
+          </button>
+
+          {availableUpdate ? (
+            <button
+              type="button"
+              onClick={() => triggerAppUpdate(availableUpdate)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isAndroidNativeApp()
+                ? isBn
+                  ? `আপডেট APK ডাউনলোড (v${availableUpdate.version})`
+                  : `Download Update APK (v${availableUpdate.version})`
+                : isBn
+                  ? 'নতুন ভার্সনে রিফ্রেশ করো'
+                  : 'Reload to Update'}
+            </button>
+          ) : (
+            <a
+              href={DEFAULT_APK_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent-amber-soft)] border border-amber-500/30 text-amber-500 text-xs font-semibold hover:bg-amber-500/20 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isBn ? 'Android APK ডাউনলোড' : 'Download Android APK'}
+            </a>
+          )}
+        </div>
       </section>
     </div>
   );
