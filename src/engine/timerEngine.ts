@@ -16,6 +16,7 @@ import type {
   SubjectBlock,
   SubjectCode,
   TimerClockSnapshot,
+  TimerInterval,
 } from '../types';
 
 export const DHAKA_OFFSET_MINUTES = 360; // UTC+6, Bangladesh observes no DST
@@ -395,6 +396,90 @@ export function getCompletedFixedSubjects(
     }
   }
   return completed;
+}
+
+/**
+ * Wall-clock anchored progression helper for an active study session.
+ * Accurately credits elapsed seconds across mobile screen locks, background throttling,
+ * app closes/reopens, midnight rollovers, and target completion with exact `endAt`.
+ * Returns `null` when less than 1 full second has elapsed and no rollover/completion occurred.
+ */
+export interface AdvanceActiveResult {
+  updatedSession: StudySessionRecord;
+  updatedInterval: TimerInterval | null;
+  creditedSeconds: number;
+  reachedEnd: boolean;
+  didRollOver: boolean;
+  prevTotalSeconds: number;
+  nextTotalSeconds: number;
+}
+
+export function advanceActiveSession(params: {
+  session: StudySessionRecord;
+  interval: TimerInterval | null;
+  nowMs: number;
+  timezoneLock: 'Asia/Dhaka' | 'local';
+  manualSeconds: number;
+}): AdvanceActiveResult | null {
+  const { session, interval, nowMs, timezoneLock, manualSeconds } = params;
+  if (session.status !== 'active' || !Number.isFinite(nowMs)) return null;
+
+  const currentParts = getClockParts(nowMs, timezoneLock);
+  const anchorRaw = Date.parse(session.lastUpdatedAt);
+  const anchorMs = Number.isFinite(anchorRaw) ? anchorRaw : nowMs;
+  const midnightEndMs = toEpochMs(session.dateKey, 1440, timezoneLock) - 1000;
+  const didRollOver = currentParts.dateKey !== session.dateKey && nowMs > midnightEndMs;
+
+  const effectiveEndMs = didRollOver ? midnightEndMs : nowMs;
+  const rawDeltaSec = Math.floor((effectiveEndMs - anchorMs) / 1000);
+  const deltaSec = rawDeltaSec > 0 ? rawDeltaSec : 0;
+
+  const safeManual = Number.isFinite(manualSeconds) ? Math.max(0, manualSeconds) : 0;
+  const targetSec = Math.max(0, session.plannedMinutes * 60);
+  const prevTotalSeconds = session.focusedSeconds + safeManual;
+  const neededToComplete =
+    targetSec > 0 ? Math.max(0, targetSec - prevTotalSeconds) : deltaSec;
+
+  const alreadyComplete = targetSec > 0 && prevTotalSeconds >= targetSec;
+
+  if (deltaSec === 0 && !didRollOver && !alreadyComplete) {
+    return null;
+  }
+
+  const creditedSeconds = alreadyComplete ? 0 : Math.min(deltaSec, neededToComplete);
+  const newFocused = session.focusedSeconds + creditedSeconds;
+  const nextTotalSeconds = newFocused + safeManual;
+  const reachedEnd = targetSec > 0 && nextTotalSeconds >= targetSec;
+  const newLastMs = anchorMs + creditedSeconds * 1000;
+  const newLastIso = new Date(newLastMs).toISOString();
+
+  const updatedSession: StudySessionRecord = {
+    ...session,
+    focusedSeconds: newFocused,
+    cyclesCompleted: Math.floor(newFocused / 3000),
+    completed: reachedEnd,
+    status: reachedEnd ? 'completed' : didRollOver ? 'paused' : 'active',
+    lastUpdatedAt: newLastIso,
+  };
+
+  const updatedInterval: TimerInterval | null = interval
+    ? {
+        ...interval,
+        durationSeconds: Math.max(0, interval.durationSeconds) + creditedSeconds,
+        endAt: newLastIso,
+        isActive: !reachedEnd && !didRollOver,
+      }
+    : null;
+
+  return {
+    updatedSession,
+    updatedInterval,
+    creditedSeconds,
+    reachedEnd,
+    didRollOver,
+    prevTotalSeconds,
+    nextTotalSeconds,
+  };
 }
 
 /**

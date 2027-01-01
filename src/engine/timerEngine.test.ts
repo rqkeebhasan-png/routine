@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDaysToDateKey,
+  advanceActiveSession,
   computeClockSnapshot,
   getCompletedFixedSubjects,
   getNextExam,
@@ -9,7 +10,7 @@ import {
   resolveDailySchedule,
   toEpochMs,
 } from './timerEngine';
-import type { StudySessionRecord } from '../types';
+import type { StudySessionRecord, TimerInterval } from '../types';
 
 describe('dynamic day-by-day continuous subject blocks (PDF truth)', () => {
   it('Jan 1 – Jan 3: exactly 2 continuous blocks (CHE 7h, CIT 3h); Dec 31 unscheduled', () => {
@@ -258,5 +259,132 @@ describe('date & exam clock helpers', () => {
     expect(nextBst?.exam.subjectCode).toBe('CHE');
     expect(nextLocal?.startMs).toBe(nextBst?.startMs);
     expect(nextLocal?.endMs).toBe(nextBst?.endMs);
+  });
+});
+
+describe('advanceActiveSession (wall-clock background catch-up)', () => {
+  const startMs = toEpochMs('2027-01-02', 10 * 60, 'Asia/Dhaka'); // 10:00:00 AM BST
+  const startIso = new Date(startMs).toISOString();
+  const baseActive: StudySessionRecord = {
+    id: 'blk_2027-01-02_primary_CHE',
+    dateKey: '2027-01-02',
+    blockId: 'primary',
+    subject: 'CHE',
+    plannedMinutes: 420,
+    focusedSeconds: 0,
+    missedSeconds: 0,
+    cyclesCompleted: 0,
+    checkedInAt: startIso,
+    lastUpdatedAt: startIso,
+    completed: false,
+    status: 'active',
+    syncStatus: 'local',
+  };
+  const baseInterval: TimerInterval = {
+    id: 'iv_1',
+    dateKey: '2027-01-02',
+    subject: 'CHE',
+    blockId: 'primary',
+    startAt: startIso,
+    endAt: startIso,
+    durationSeconds: 0,
+    isActive: true,
+    syncStatus: 'local',
+  };
+
+  it('credits full elapsed seconds across screen-off / background suspension', () => {
+    const nowMs = startMs + 25 * 60 * 1000 + 400; // 25m 0.4s later
+    const res = advanceActiveSession({
+      session: baseActive,
+      interval: baseInterval,
+      nowMs,
+      timezoneLock: 'Asia/Dhaka',
+      manualSeconds: 0,
+    });
+    expect(res).not.toBeNull();
+    expect(res?.creditedSeconds).toBe(1500);
+    expect(res?.updatedSession.focusedSeconds).toBe(1500);
+    expect(res?.updatedSession.status).toBe('active');
+    expect(res?.updatedInterval?.durationSeconds).toBe(1500);
+    expect(res?.updatedInterval?.isActive).toBe(true);
+    // Preserves fractional ms by anchoring to exact whole seconds
+    expect(Date.parse(res!.updatedSession.lastUpdatedAt)).toBe(startMs + 1500 * 1000);
+  });
+
+  it('caps at target duration when completed in background and stamps exact endAt', () => {
+    const custom45m: StudySessionRecord = {
+      ...baseActive,
+      id: 'custom_che_1',
+      plannedMinutes: 45,
+    };
+    const nowMs = startMs + 65 * 60 * 1000; // reopened 65m later
+    const res = advanceActiveSession({
+      session: custom45m,
+      interval: baseInterval,
+      nowMs,
+      timezoneLock: 'Asia/Dhaka',
+      manualSeconds: 0,
+    });
+    expect(res?.creditedSeconds).toBe(2700);
+    expect(res?.reachedEnd).toBe(true);
+    expect(res?.updatedSession.completed).toBe(true);
+    expect(res?.updatedSession.status).toBe('completed');
+    expect(res?.updatedInterval?.isActive).toBe(false);
+    expect(Date.parse(res!.updatedInterval!.endAt)).toBe(startMs + 2700 * 1000);
+  });
+
+  it('clamps credit to 23:59:59 on midnight rollover and closes session + interval', () => {
+    const lateStartMs = toEpochMs('2027-01-01', 23 * 60 + 50, 'Asia/Dhaka'); // 23:50:00
+    const lateIso = new Date(lateStartMs).toISOString();
+    const wakeMs = toEpochMs('2027-01-02', 0 * 60 + 20, 'Asia/Dhaka'); // 00:20:00 next day
+    const res = advanceActiveSession({
+      session: { ...baseActive, dateKey: '2027-01-01', lastUpdatedAt: lateIso, checkedInAt: lateIso },
+      interval: { ...baseInterval, dateKey: '2027-01-01', startAt: lateIso, endAt: lateIso },
+      nowMs: wakeMs,
+      timezoneLock: 'Asia/Dhaka',
+      manualSeconds: 0,
+    });
+    expect(res?.didRollOver).toBe(true);
+    expect(res?.creditedSeconds).toBe(599); // 23:50:00 -> 23:59:59
+    expect(res?.updatedSession.status).toBe('paused');
+    expect(res?.updatedInterval?.isActive).toBe(false);
+    expect(Date.parse(res!.updatedInterval!.endAt)).toBe(
+      toEpochMs('2027-01-01', 24 * 60, 'Asia/Dhaka') - 1000
+    );
+  });
+
+  it('returns null under 1s and never subtracts on backward clock jump', () => {
+    expect(
+      advanceActiveSession({
+        session: baseActive,
+        interval: baseInterval,
+        nowMs: startMs + 750,
+        timezoneLock: 'Asia/Dhaka',
+        manualSeconds: 0,
+      })
+    ).toBeNull();
+    expect(
+      advanceActiveSession({
+        session: baseActive,
+        interval: baseInterval,
+        nowMs: startMs - 60_000,
+        timezoneLock: 'Asia/Dhaka',
+        manualSeconds: 0,
+      })
+    ).toBeNull();
+  });
+
+  it('respects manualSeconds when capping background catch-up to target', () => {
+    const res = advanceActiveSession({
+      session: { ...baseActive, plannedMinutes: 60 }, // 3600s target
+      interval: baseInterval,
+      nowMs: startMs + 50 * 60 * 1000,
+      timezoneLock: 'Asia/Dhaka',
+      manualSeconds: 2400, // 40m manual already logged -> only 20m remaining
+    });
+    expect(res?.creditedSeconds).toBe(1200);
+    expect(res?.reachedEnd).toBe(true);
+    expect(res?.updatedSession.focusedSeconds).toBe(1200);
+    expect(res?.nextTotalSeconds).toBe(3600);
   });
 });

@@ -11,23 +11,39 @@ import {
   localizeDigits,
 } from '../utils/format';
 
-export const ActivityTimelineCard: React.FC = () => {
+interface ActivityTimelineCardProps {
+  selectedDate?: string;
+  onDateChange?: (dateKey: string) => void;
+}
+
+export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
+  selectedDate: controlledDate,
+  onDateChange,
+}) => {
   const { settings, snapshot, intervals } = useApp();
   const isBn = settings.language === 'bn';
 
-  const [selectedDate, setSelectedDate] = useState<string>(snapshot.dateKey);
+  const [internalDate, setInternalDate] = useState<string>(snapshot.dateKey);
+  const selectedDate = controlledDate ?? internalDate;
+  const setSelectedDate = (next: string | ((prev: string) => string)) => {
+    const resolved = typeof next === 'function' ? next(selectedDate) : next;
+    if (onDateChange) onDateChange(resolved);
+    else setInternalDate(resolved);
+  };
   const [filterSubj, setFilterSubj] = useState<'ALL' | SubjectCode>('ALL');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  // Auto-advance selectedDate across midnight rollover when viewing "today"
+  // Auto-advance uncontrolled selectedDate across midnight rollover when viewing "today"
   const prevTodayRef = useRef(snapshot.dateKey);
   useEffect(() => {
     if (prevTodayRef.current !== snapshot.dateKey) {
       const prev = prevTodayRef.current;
       prevTodayRef.current = snapshot.dateKey;
-      setSelectedDate((cur) => (cur === prev ? snapshot.dateKey : cur));
+      if (!onDateChange) {
+        setInternalDate((cur) => (cur === prev ? snapshot.dateKey : cur));
+      }
     }
-  }, [snapshot.dateKey]);
+  }, [snapshot.dateKey, onDateChange]);
 
   const getIntervalDisplayDateKey = (iv: TimerInterval): string => {
     const startMs = Date.parse(iv.startAt);

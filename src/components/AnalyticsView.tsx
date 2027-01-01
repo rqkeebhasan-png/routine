@@ -1,33 +1,42 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Flame, Lock, Plus, Target, TrendingUp } from 'lucide-react';
+import { BarChart3, ChevronLeft, ChevronRight, Flame, Lock, Plus, Target, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CORE_STUDY_SUBJECTS, SUBJECTS } from '../data/studyPlan';
-import { getDateRangeKeys, isValidDateKey, resolveDailySchedule } from '../engine/timerEngine';
+import {
+  addDaysToDateKey,
+  getClockParts,
+  getDateRangeKeys,
+  isValidDateKey,
+  resolveDailySchedule,
+} from '../engine/timerEngine';
 import type { StudySessionRecord, SubjectCode } from '../types';
 import {
   formatDateKey,
   formatMinutesShort,
+  formatWallClockSeconds,
   localizeDigits,
 } from '../utils/format';
 import { ActivityTimelineCard } from './ActivityTimelineCard';
 
 export const AnalyticsView: React.FC = () => {
-  const { settings, snapshot, sessions, examOffsets, addManualSession } = useApp();
+  const { settings, snapshot, sessions, intervals, examOffsets, addManualSession } = useApp();
   const isBn = settings.language === 'bn';
 
+  const [historyDate, setHistoryDate] = useState(snapshot.dateKey);
   const [manualDate, setManualDate] = useState(snapshot.dateKey);
   const [manualSubject, setManualSubject] = useState<SubjectCode>('CHE');
   const [manualMinutes, setManualMinutes] = useState('50');
   const [manualBlock, setManualBlock] = useState<StudySessionRecord['blockId']>('primary');
   const [manualMsg, setManualMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 
-  // Auto-advance manualDate on midnight rollover if the user was viewing "today"
+  // Auto-advance manualDate & historyDate on midnight rollover if the user was viewing "today"
   const prevTodayRef = useRef(snapshot.dateKey);
   useEffect(() => {
     if (prevTodayRef.current !== snapshot.dateKey) {
       const prev = prevTodayRef.current;
       prevTodayRef.current = snapshot.dateKey;
       setManualDate((cur) => (cur === prev ? snapshot.dateKey : cur));
+      setHistoryDate((cur) => (cur === prev ? snapshot.dateKey : cur));
     }
   }, [snapshot.dateKey]);
 
@@ -90,35 +99,63 @@ export const AnalyticsView: React.FC = () => {
   // Last 24 study dates for crisp bar chart
   const chartDates = useMemo(() => getDateRangeKeys('2027-01-01', '2027-01-24'), []);
 
-  const sortedSessions = useMemo(
-    () =>
-      sessions
-        .slice()
-        .sort((a, b) => (Date.parse(b.lastUpdatedAt) || 0) - (Date.parse(a.lastUpdatedAt) || 0)),
-    [sessions]
+  // Day-scoped Session History entries (exact start -> end clock times + durations for historyDate ONLY)
+  const dayHistoryEntries = useMemo(() => {
+    const ivRows = intervals
+      .filter((iv) => {
+        const startMs = Date.parse(iv.startAt);
+        const key = Number.isFinite(startMs)
+          ? getClockParts(startMs, settings.timezoneLock).dateKey
+          : iv.dateKey;
+        return key === historyDate;
+      })
+      .map((iv) => {
+        const startMs = Date.parse(iv.startAt);
+        const endMs = Math.max(startMs, Date.parse(iv.endAt));
+        const startParts = getClockParts(startMs, settings.timezoneLock);
+        const endParts = getClockParts(endMs, settings.timezoneLock);
+        const durSec = Number.isFinite(iv.durationSeconds) ? Math.max(0, iv.durationSeconds) : 0;
+        return {
+          id: iv.id,
+          kind: 'timer' as const,
+          sortMs: Number.isFinite(startMs) ? startMs : 0,
+          subject: iv.subject,
+          startSec: startParts.secondsOfDay,
+          endSec: endParts.secondsOfDay,
+          crossesMidnight: endParts.dateKey !== startParts.dateKey,
+          durationSeconds: durSec,
+          isActive: Boolean(iv.isActive),
+        };
+      });
+
+    const manualRows = sessions
+      .filter((s) => s.id.startsWith('manual_') && s.dateKey === historyDate)
+      .map((s) => ({
+        id: s.id,
+        kind: 'manual' as const,
+        sortMs: Date.parse(s.checkedInAt) || 0,
+        subject: s.subject,
+        startSec: 0,
+        endSec: 0,
+        crossesMidnight: false,
+        durationSeconds: Number.isFinite(s.focusedSeconds) ? Math.max(0, s.focusedSeconds) : 0,
+        isActive: false,
+      }));
+
+    return [...ivRows, ...manualRows].sort((a, b) => a.sortMs - b.sortMs);
+  }, [intervals, sessions, historyDate, settings.timezoneLock]);
+
+  const dayHistoryTotalSeconds = useMemo(
+    () => dayHistoryEntries.reduce((sum, e) => sum + e.durationSeconds, 0),
+    [dayHistoryEntries]
   );
 
-  const formatBlockLabel = (blockId: StudySessionRecord['blockId']): string => {
-    if (!isBn) return blockId;
-    switch (blockId) {
-      case 'primary':
-      case 'morning':
-      case 'recall':
-        return 'প্রধান';
-      case 'secondary':
-      case 'midday':
-        return 'দ্বিতীয়';
-      case 'tertiary':
-      case 'afternoon':
-      case 'evening':
-        return 'তৃতীয়';
-      case 'recovery':
-        return 'পরীক্ষার পর';
-      case 'exam':
-        return 'পরীক্ষা';
-      default:
-        return blockId;
+  const formatSessionDuration = (sec: number): string => {
+    const safe = Math.max(0, Math.round(sec));
+    if (safe < 60) {
+      return `${localizeDigits(safe, settings.numerals)}${isBn ? ' সে' : 's'}`;
     }
+    return formatMinutesShort(safe / 60, settings.language, settings.numerals);
   };
 
   const handleManualLog = (e: React.FormEvent) => {
@@ -211,7 +248,7 @@ export const AnalyticsView: React.FC = () => {
       </div>
 
       {/* Daily Timer Activity & Subject Progression Timeline */}
-      <ActivityTimelineCard />
+      <ActivityTimelineCard selectedDate={historyDate} onDateChange={setHistoryDate} />
 
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -446,94 +483,156 @@ export const AnalyticsView: React.FC = () => {
         )}
       </form>
 
-      {/* Session History Table */}
+      {/* Day-Scoped Session History Table (Only selected date's exact time ranges & minutes) */}
       <section className="card-surface rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold">
-              {isBn ? 'সেশন ইতিহাস' : 'Session History'}
-            </h2>
-            <span
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full card-inset text-[var(--text-muted)]"
-              title={isBn ? 'সেশন ইতিহাস মুছে ফেলা যাবে না' : 'Session history is permanent and cannot be deleted'}
-            >
-              <Lock className="w-2.5 h-2.5" />
-              {isBn ? 'স্থায়ী' : 'Locked'}
-            </span>
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm font-semibold">
+                {isBn ? 'সেশন ইতিহাস' : 'Session History'}
+              </h2>
+              <span
+                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full card-inset text-[var(--text-muted)]"
+                title={isBn ? 'সেশন ইতিহাস মুছে ফেলা যাবে না' : 'Session history is permanent and cannot be deleted'}
+              >
+                <Lock className="w-2.5 h-2.5" />
+                {isBn ? 'স্থায়ী' : 'Locked'}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5 font-clock">
+              {formatDateKey(historyDate, settings.language, settings.numerals, { withWeekday: true })} ·{' '}
+              {localizeDigits(dayHistoryEntries.length, settings.numerals)}{' '}
+              {isBn
+                ? 'টি সেশন'
+                : dayHistoryEntries.length === 1
+                  ? 'session'
+                  : 'sessions'}{' '}
+              · {isBn ? 'মোট ' : 'Total '}
+              <strong className="text-emerald-500">{formatSessionDuration(dayHistoryTotalSeconds)}</strong>
+            </p>
           </div>
-          <span className="font-clock text-xs text-[var(--text-muted)]">
-            {localizeDigits(sessions.length, settings.numerals)}{' '}
-            {isBn ? 'টি রেকর্ড' : sessions.length === 1 ? 'entry' : 'entries'}
-          </span>
+
+          <div className="flex items-center gap-1.5 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setHistoryDate((d) => addDaysToDateKey(d, -1))}
+              className="w-8 h-8 rounded-lg card-inset flex items-center justify-center hover:border-[var(--border-strong)]"
+              aria-label="Previous day"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <input
+              type="date"
+              aria-label={isBn ? 'সেশন ইতিহাস তারিখ' : 'Session history date'}
+              value={historyDate}
+              onChange={(e) => {
+                if (isValidDateKey(e.target.value)) {
+                  setHistoryDate(e.target.value);
+                }
+              }}
+              className="h-8 px-2.5 rounded-lg card-inset text-xs font-clock"
+            />
+            <button
+              type="button"
+              onClick={() => setHistoryDate((d) => addDaysToDateKey(d, 1))}
+              className="w-8 h-8 rounded-lg card-inset flex items-center justify-center hover:border-[var(--border-strong)]"
+              aria-label="Next day"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            {historyDate !== snapshot.dateKey && (
+              <button
+                type="button"
+                onClick={() => setHistoryDate(snapshot.dateKey)}
+                className="h-8 px-2.5 rounded-lg bg-[var(--accent-amber-soft)] text-amber-500 text-[11px] font-semibold"
+              >
+                {isBn ? 'আজ' : 'Today'}
+              </button>
+            )}
+          </div>
         </div>
 
-        {sessions.length === 0 ? (
+        {dayHistoryEntries.length === 0 ? (
           <div className="p-8 text-center text-xs text-[var(--text-muted)]">
             {isBn
-              ? 'কোনো সেশন এখনো লগ করা হয়নি। টাইমারে একটি ব্লক শুরু করো অথবা উপরের ফর্ম থেকে অফলাইন সেশন যোগ করো।'
-              : 'No sessions logged yet. Start a subject block on the Timer view or log an offline session above.'}
+              ? `${formatDateKey(historyDate, 'bn', settings.numerals)} তারিখে কোনো সেশন রেকর্ড হয়নি।`
+              : `No sessions recorded on ${formatDateKey(historyDate, 'en', settings.numerals)}.`}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[var(--bg-inset)]/60 text-[var(--text-muted)] uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="py-2.5 px-4">{isBn ? 'তারিখ' : 'Date'}</th>
+                  <th className="py-2.5 px-4">{isBn ? 'সময় (কখন → কখন)' : 'Time Range'}</th>
                   <th className="py-2.5 px-4">{isBn ? 'বিষয়' : 'Subject'}</th>
-                  <th className="py-2.5 px-4">{isBn ? 'ব্লক' : 'Block'}</th>
-                  <th className="py-2.5 px-4">{isBn ? 'ফোকাস' : 'Focused'}</th>
+                  <th className="py-2.5 px-4">{isBn ? 'সময়কাল' : 'Duration'}</th>
                   <th className="py-2.5 px-4 text-right">{isBn ? 'অবস্থা' : 'Status'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {sortedSessions.slice(0, 50).map((s) => {
-                  const meta = SUBJECTS[s.subject];
+                {dayHistoryEntries.map((entry) => {
+                  const meta = SUBJECTS[entry.subject];
                   return (
-                    <tr key={s.id} className="hover:bg-[var(--bg-inset)]/30 transition-colors">
+                    <tr key={entry.id} className="hover:bg-[var(--bg-inset)]/30 transition-colors">
                       <td className="py-3 px-4 font-clock whitespace-nowrap">
-                        {formatDateKey(s.dateKey, settings.language, settings.numerals)}
+                        {entry.kind === 'manual' ? (
+                          <span className="text-[var(--text-muted)]">
+                            {isBn ? 'অফলাইন ম্যানুয়াল লগ' : 'Offline manual log'}
+                          </span>
+                        ) : (
+                          <span>
+                            {formatWallClockSeconds(
+                              entry.startSec,
+                              settings.language,
+                              settings.numerals
+                            )}{' '}
+                            →{' '}
+                            {entry.isActive ? (
+                              <span className="text-amber-500 font-bold">
+                                {isBn ? '● চলছে' : '● LIVE'}
+                              </span>
+                            ) : (
+                              formatWallClockSeconds(
+                                entry.endSec,
+                                settings.language,
+                                settings.numerals
+                              )
+                            )}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold"
                           style={{ backgroundColor: meta.softBg, color: meta.color }}
                         >
-                          {isBn ? meta.shortBn : s.subject}
+                          {isBn ? meta.shortBn : entry.subject}
                         </span>
                       </td>
-                      <td className="py-3 px-4 capitalize text-[var(--text-secondary)]">
-                        {s.id.startsWith('custom_') ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
-                            {isBn ? 'কাস্টম' : 'Custom'}
-                          </span>
-                        ) : (
-                          formatBlockLabel(s.blockId)
-                        )}
+                      <td className="py-3 px-4 font-clock text-emerald-500 font-semibold whitespace-nowrap">
+                        {formatSessionDuration(entry.durationSeconds)}
                       </td>
-                      <td className="py-3 px-4 font-clock text-emerald-500 font-semibold">
-                        {formatMinutesShort(s.focusedSeconds / 60, settings.language, settings.numerals)}
-                      </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
                         <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${
-                            s.completed
-                              ? 'bg-emerald-500/12 text-emerald-500'
-                              : s.status === 'active'
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                            entry.kind === 'manual'
+                              ? 'card-inset text-[var(--text-secondary)]'
+                              : entry.isActive
                                 ? 'bg-amber-500/12 text-amber-500'
-                                : 'card-inset text-[var(--text-muted)]'
+                                : 'bg-emerald-500/12 text-emerald-500'
                           }`}
                         >
-                          {s.completed
+                          {entry.kind === 'manual'
                             ? isBn
-                              ? 'সম্পন্ন'
-                              : 'Completed'
-                            : s.status === 'active'
+                              ? 'অফলাইন'
+                              : 'Offline'
+                            : entry.isActive
                               ? isBn
                                 ? 'চলছে'
                                 : 'Running'
                               : isBn
-                                ? 'পজ'
-                                : 'Paused'}
+                                ? 'সম্পন্ন'
+                                : 'Done'}
                         </span>
                       </td>
                     </tr>
@@ -541,13 +640,6 @@ export const AnalyticsView: React.FC = () => {
                 })}
               </tbody>
             </table>
-            {sortedSessions.length > 50 && (
-              <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] text-center">
-                {isBn
-                  ? `সর্বশেষ ${localizeDigits(50, settings.numerals)}টি সেশন দেখানো হচ্ছে (মোট ${localizeDigits(sortedSessions.length, settings.numerals)}টি)`
-                  : `Showing latest 50 of ${sortedSessions.length} entries`}
-              </div>
-            )}
           </div>
         )}
       </section>
