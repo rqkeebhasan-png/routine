@@ -24,7 +24,7 @@ export const ScheduleView: React.FC = () => {
   const isBn = settings.language === 'bn';
   const [selectedDate, setSelectedDate] = useState<string>(() => snapshot.dateKey);
 
-  const allStudyDates = useMemo(() => getDateRangeKeys('2026-12-30', '2027-01-25'), []);
+  const allStudyDates = useMemo(() => getDateRangeKeys('2027-01-01', '2027-01-25'), []);
 
   const selectedSchedule = useMemo(
     () =>
@@ -104,7 +104,12 @@ export const ScheduleView: React.FC = () => {
                   {isBn ? primary.shortBn : primary.shortEn}
                 </span>
                 <span className="font-clock text-[10px] text-[var(--text-muted)]">
-                  {isBn ? '১০ ঘ/দিন' : '10h/d'}
+                  {formatHours(
+                    phase.allocations.reduce((s, a) => s + a.hours, 0),
+                    settings.language,
+                    settings.numerals
+                  )}
+                  {isBn ? '/দিন' : '/d'}
                 </span>
               </div>
               <div className="text-xs font-semibold text-[var(--text-primary)] leading-snug">
@@ -134,8 +139,8 @@ export const ScheduleView: React.FC = () => {
           <Calendar className="w-3.5 h-3.5" />
           <span>
             {isBn
-              ? 'যেকোনো তারিখ বেছে নাও (৩০ ডিসেম্বর – ২৫ জানুয়ারি)'
-              : 'Inspect any date (Dec 30 – Jan 25)'}
+              ? 'যেকোনো তারিখ বেছে নাও (১ জানুয়ারি – ২৫ জানুয়ারি)'
+              : 'Inspect any date (Jan 1 – Jan 25)'}
           </span>
         </div>
         <div className="relative">

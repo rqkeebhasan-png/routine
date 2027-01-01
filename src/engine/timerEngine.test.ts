@@ -7,8 +7,11 @@ import {
 } from './timerEngine';
 
 describe('dynamic day-by-day continuous subject blocks (PDF truth)', () => {
-  it('Dec 30 – Jan 3: exactly 2 continuous blocks (CHE 7h, CIT 3h)', () => {
-    for (const d of ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']) {
+  it('Jan 1 – Jan 3: exactly 2 continuous blocks (CHE 7h, CIT 3h); Dec 31 unscheduled', () => {
+    expect(resolveDailySchedule('2026-12-31').kind).toBe('unscheduled');
+    expect(resolveDailySchedule('2026-12-31').blocks).toHaveLength(0);
+
+    for (const d of ['2027-01-01', '2027-01-02', '2027-01-03']) {
       const sched = resolveDailySchedule(d);
       expect(sched.kind).toBe('study');
       expect(sched.totalPlannedHours).toBe(10);
@@ -21,13 +24,13 @@ describe('dynamic day-by-day continuous subject blocks (PDF truth)', () => {
     }
   });
 
-  it('Jan 5 – Jan 9: exactly 3 continuous blocks (EEE 6h, MAT 2.5h, CIT 1.5h)', () => {
+  it('Jan 5 – Jan 9: exactly 3 continuous blocks (EEE 7h, MAT 2.5h, CIT 1.5h = 11h)', () => {
     for (const d of ['2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09']) {
       const sched = resolveDailySchedule(d);
       expect(sched.kind).toBe('study');
-      expect(sched.totalPlannedHours).toBe(10);
+      expect(sched.totalPlannedHours).toBe(11);
       expect(sched.blocks.map((b) => ({ s: b.subject, h: b.durationHours }))).toEqual([
-        { s: 'EEE', h: 6 },
+        { s: 'EEE', h: 7 },
         { s: 'MAT', h: 2.5 },
         { s: 'CIT', h: 1.5 },
       ]);

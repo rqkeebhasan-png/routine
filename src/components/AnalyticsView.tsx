@@ -73,7 +73,7 @@ export const AnalyticsView: React.FC = () => {
   const activeDaysCount = Object.values(dailyLoggedMinutes).filter((m) => m >= 30).length;
 
   // Last 14 dates centered around plan start for crisp bar chart
-  const chartDates = useMemo(() => getDateRangeKeys('2026-12-30', '2027-01-24'), []);
+  const chartDates = useMemo(() => getDateRangeKeys('2027-01-01', '2027-01-24'), []);
 
   const handleManualLog = (e: React.FormEvent) => {
     e.preventDefault();
@@ -189,39 +189,39 @@ export const AnalyticsView: React.FC = () => {
         <section className="lg:col-span-7 card-surface rounded-2xl p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">
-              {isBn ? 'দৈনিক পড়ার সময় (৩০ ডিসে – ২৪ জানু)' : 'Daily Focus Hours (Dec 30 – Jan 24)'}
+              {isBn ? 'দৈনিক পড়ার সময় (১ জানু – ২৪ জানু)' : 'Daily Focus Hours (Jan 1 – Jan 24)'}
             </h2>
             <span className="text-[11px] font-clock text-amber-500">
-              {isBn ? 'লক্ষ্য: ১০ ঘণ্টা/দিন' : 'Target: 10h/day'}
+              {isBn ? 'লক্ষ্য: ১০–১১ ঘণ্টা/দিন' : 'Target: 10–11h/day'}
             </span>
           </div>
 
           <div className="w-full overflow-x-auto no-scrollbar">
             <svg viewBox="0 0 560 190" className="w-full min-w-[440px] h-48">
-              {/* Target dashed line at 10h */}
+              {/* Target dashed line at 10h (11h max scale) */}
               <line
                 x1="28"
-                y1="26"
+                y1="38"
                 x2="552"
-                y2="26"
+                y2="38"
                 stroke="#F59E0B"
                 strokeOpacity="0.45"
                 strokeDasharray="4 4"
                 strokeWidth="1.2"
               />
-              <text x="4" y="30" fontSize="9" fill="currentColor" opacity="0.55" className="font-clock">
+              <text x="4" y="42" fontSize="9" fill="currentColor" opacity="0.55" className="font-clock">
                 10h
               </text>
               <line
                 x1="28"
-                y1="91"
+                y1="97"
                 x2="552"
-                y2="91"
+                y2="97"
                 stroke="currentColor"
                 strokeOpacity="0.08"
                 strokeWidth="1"
               />
-              <text x="8" y="95" fontSize="9" fill="currentColor" opacity="0.45" className="font-clock">
+              <text x="8" y="101" fontSize="9" fill="currentColor" opacity="0.45" className="font-clock">
                 5h
               </text>
               <line
@@ -239,9 +239,9 @@ export const AnalyticsView: React.FC = () => {
 
               {chartDates.map((dKey, i) => {
                 const hrs = (dailyLoggedMinutes[dKey] ?? 0) / 60;
-                const clamped = Math.min(10, hrs);
-                const barH = (clamped / 10) * 130;
-                const x = 34 + i * 20;
+                const clamped = Math.min(11, hrs);
+                const barH = (clamped / 11) * 130;
+                const x = 34 + i * 21;
                 const y = 156 - barH;
                 const isToday = dKey === snapshot.dateKey;
                 const dayLabel = Number(dKey.split('-')[2]);

@@ -252,7 +252,7 @@ export function resolveDailySchedule(
     };
   }
 
-  // 4. Unscheduled dates (before Dec 30 or between practical exams) — DO NOT invent hours
+  // 4. Unscheduled dates (before Jan 1 or between practical exams) — DO NOT invent hours
   const nextExam = ALL_EXAMS.find((e) => e.date > dateKey);
   return {
     dateKey,
@@ -263,13 +263,13 @@ export function resolveDailySchedule(
     totalPlannedMinutes: 0,
     notesEn:
       dateKey < PLAN_META.planStartDate
-        ? 'No study blocks assigned for this date. The PDF schedule starts on Dec 30, 2026.'
+        ? 'No study blocks assigned for this date. The schedule starts on Jan 1, 2027.'
         : nextExam
           ? `No daily study hours assigned in the PDF for this date. Next exam: ${nextExam.titleEn} (${nextExam.date}).`
           : 'All scheduled exams in the PDF have passed.',
     notesBn:
       dateKey < PLAN_META.planStartDate
-        ? 'এই তারিখে কোনো পড়ার ব্লক নির্ধারিত নেই। PDF রুটিন শুরু ৩০ ডিসেম্বর, ২০২৬ থেকে।'
+        ? 'এই তারিখে কোনো পড়ার ব্লক নির্ধারিত নেই। রুটিন শুরু ১ জানুয়ারি, ২০২৭ থেকে।'
         : nextExam
           ? `PDF-এ এই তারিখের জন্য কোনো নির্দিষ্ট ঘণ্টা বরাদ্দ নেই। পরবর্তী পরীক্ষা: ${nextExam.titleBn} (${nextExam.date})।`
           : 'PDF-এ থাকা সব পরীক্ষা সম্পন্ন হয়েছে।',

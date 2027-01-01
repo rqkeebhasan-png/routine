@@ -268,10 +268,10 @@ export const ALL_EXAMS: ExamItem[] = [...THEORY_EXAMS, ...PRACTICAL_EXAMS];
 export const ROUTINE_PHASES: RoutinePhase[] = [
   {
     id: 'phase-che',
-    startDate: '2026-12-30',
+    startDate: '2027-01-01',
     endDate: '2027-01-03',
-    labelEn: 'Dec 30 – Jan 3',
-    labelBn: '৩০ ডিসেম্বর – ৩ জানুয়ারি',
+    labelEn: 'Jan 1 – Jan 3',
+    labelBn: '১–৩ জানুয়ারি',
     allocations: [
       { subject: 'CHE', hours: 7, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
       { subject: 'CIT', hours: 3, role: 'secondary', labelEn: 'Secondary Subject', labelBn: 'দ্বিতীয় বিষয়' },
@@ -284,7 +284,7 @@ export const ROUTINE_PHASES: RoutinePhase[] = [
     labelEn: 'Jan 5 – Jan 9',
     labelBn: '৫–৯ জানুয়ারি',
     allocations: [
-      { subject: 'EEE', hours: 6, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
+      { subject: 'EEE', hours: 7, role: 'primary', labelEn: 'Primary Subject', labelBn: 'প্রধান বিষয়' },
       { subject: 'MAT', hours: 2.5, role: 'secondary', labelEn: 'Secondary Subject', labelBn: 'দ্বিতীয় বিষয়' },
       { subject: 'CIT', hours: 1.5, role: 'tertiary', labelEn: 'Tertiary Subject', labelBn: 'তৃতীয় বিষয়' },
     ],
@@ -357,7 +357,7 @@ export const PLAN_META = {
     'Exam days (Jan 4, 10, 14, 18): Rest after the exam, then study the next subject for 4–5 hours.',
   examDayRuleBn:
     'পরীক্ষার দিন (৪, ১০, ১৪, ১৮ জানুয়ারি): পরীক্ষার পর বিশ্রাম, তারপর পরের বিষয় ৪–৫ ঘণ্টা।',
-  planStartDate: '2026-12-30',
+  planStartDate: '2027-01-01',
   planEndDate: '2027-03-16',
   theoryEndDate: '2027-01-25',
   githubRepoUrl: 'https://github.com/rqkeebhasan-png/routine',
