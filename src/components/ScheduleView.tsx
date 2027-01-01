@@ -3,21 +3,16 @@ import {
   AlertCircle,
   BedDouble,
   Calendar,
-  Check,
   Eye,
-  Plus,
   Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
-  CORE_STUDY_SUBJECTS,
   PLAN_META,
   ROUTINE_PHASES,
   SUBJECTS,
 } from '../data/studyPlan';
 import { getDateRangeKeys, resolveDailySchedule, toEpochMs } from '../engine/timerEngine';
-import type { SubjectCode } from '../types';
 import {
   formatClock12,
   formatDateKey,
@@ -33,11 +28,6 @@ export const ScheduleView: React.FC = () => {
     snapshot,
     examOffsets,
     setExamDayOffset,
-    allTopics,
-    topicProgress,
-    toggleTopic,
-    addCustomTopic,
-    deleteCustomTopic,
     setPreviewDateTime,
     navigate,
   } = useApp();
@@ -49,9 +39,6 @@ export const ScheduleView: React.FC = () => {
     }
     return '2027-01-01';
   });
-  const [topicFilter, setTopicFilter] = useState<'ALL' | SubjectCode>('ALL');
-  const [newTopicSubject, setNewTopicSubject] = useState<SubjectCode>('CIT');
-  const [newTopicTitle, setNewTopicTitle] = useState('');
 
   const allStudyDates = useMemo(() => getDateRangeKeys('2026-12-30', '2027-01-25'), []);
 
@@ -70,33 +57,6 @@ export const ScheduleView: React.FC = () => {
     ]
   );
 
-  // Topics filtered & grouped
-  const groupedTopics = useMemo(() => {
-    const filtered = allTopics.filter(
-      (t) => topicFilter === 'ALL' || t.subject === topicFilter
-    );
-    const groups = new Map<string, { label: string; subject: SubjectCode; items: typeof filtered }>();
-    for (const topic of filtered) {
-      const key = isBn ? topic.groupBn : topic.groupEn;
-      const existing = groups.get(key);
-      if (existing) {
-        existing.items.push(topic);
-      } else {
-        groups.set(key, { label: key, subject: topic.subject, items: [topic] });
-      }
-    }
-    return Array.from(groups.values());
-  }, [allTopics, topicFilter, isBn]);
-
-  const completedTopicsCount = allTopics.filter((t) => topicProgress[t.id]?.completed).length;
-
-  const handleAddTopic = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTopicTitle.trim()) return;
-    addCustomTopic(newTopicSubject, newTopicTitle);
-    setNewTopicTitle('');
-  };
-
   const currentExamOffset = examOffsets[selectedDate] ?? {
     recoveryStartMinutes: settings.examRecoveryStartMinutes,
     recoveryDurationMinutes: settings.examRecoveryDurationMinutes,
@@ -108,7 +68,7 @@ export const ScheduleView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            {isBn ? 'রুটিন ও পড়ার পরিকল্পনা' : 'Routine & Topic Planner'}
+            {isBn ? 'রুটিন ও পড়ার পরিকল্পনা' : 'Routine Planner'}
           </h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
             {isBn ? PLAN_META.subtitleBn : PLAN_META.subtitleEn}
@@ -240,10 +200,8 @@ export const ScheduleView: React.FC = () => {
         </div>
       </section>
 
-      {/* Main Split: Selected Day Plan + Topics Checklist */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Selected Day Schedule */}
-        <section className="lg:col-span-6 card-surface rounded-2xl p-5 space-y-4">
+      {/* Selected Day Schedule */}
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -451,174 +409,6 @@ export const ScheduleView: React.FC = () => {
             </div>
           </div>
         </section>
-
-        {/* Subject-wise Topics Checklist */}
-        <section className="lg:col-span-6 card-surface rounded-2xl p-5 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold">
-                {isBn ? 'বিষয়ভিত্তিক কাজ ও চেকলিস্ট' : 'Subject-wise Topics'}
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                {isBn
-                  ? `সম্পন্ন: ${localizeDigits(completedTopicsCount, settings.numerals)} / ${localizeDigits(allTopics.length, settings.numerals)}`
-                  : `${completedTopicsCount} of ${allTopics.length} topics completed`}
-              </p>
-            </div>
-            <div className="font-clock text-xs px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/25 font-semibold">
-              {localizeDigits(
-                Math.round((completedTopicsCount / Math.max(1, allTopics.length)) * 100),
-                settings.numerals
-              )}
-              %
-            </div>
-          </div>
-
-          {/* Filter Pills */}
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              onClick={() => setTopicFilter('ALL')}
-              className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-                topicFilter === 'ALL'
-                  ? 'bg-[var(--accent-amber-soft)] border-amber-500/40 text-amber-500'
-                  : 'card-inset text-[var(--text-secondary)]'
-              }`}
-            >
-              {isBn ? 'সব' : 'All'}
-            </button>
-            {CORE_STUDY_SUBJECTS.map((code) => (
-              <button
-                key={code}
-                onClick={() => setTopicFilter(code)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-                  topicFilter === code
-                    ? 'border-current'
-                    : 'card-inset text-[var(--text-secondary)]'
-                }`}
-                style={
-                  topicFilter === code
-                    ? {
-                        color: SUBJECTS[code].color,
-                        backgroundColor: SUBJECTS[code].softBg,
-                      }
-                    : undefined
-                }
-              >
-                {isBn ? SUBJECTS[code].shortBn : SUBJECTS[code].shortEn}
-              </button>
-            ))}
-          </div>
-
-          {/* Topic Groups */}
-          <div className="space-y-4 flex-1">
-            {groupedTopics.length === 0 ? (
-              <div className="rounded-xl card-inset p-6 text-center text-xs text-[var(--text-muted)]">
-                {isBn
-                  ? 'এই বিষয়ে এখনো কোনো টপিক যোগ করা হয়নি। নিচে থেকে যোগ করুন।'
-                  : 'No topics yet for this subject. Add your own below!'}
-              </div>
-            ) : (
-              groupedTopics.map((group) => (
-                <div key={group.label} className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: SUBJECTS[group.subject].color }}
-                    />
-                    <span>{group.label}</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {group.items.map((topic) => {
-                      const done = Boolean(topicProgress[topic.id]?.completed);
-                      return (
-                        <div
-                          key={topic.id}
-                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border transition-all ${
-                            done
-                              ? 'bg-emerald-500/8 border-emerald-500/25'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg-inset)]/40 hover:border-[var(--border-strong)]'
-                          }`}
-                        >
-                          <button
-                            onClick={() => toggleTopic(topic.id)}
-                            className="flex items-center gap-3 flex-1 min-w-0 text-left"
-                          >
-                            <span
-                              className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-colors ${
-                                done
-                                  ? 'bg-emerald-500 border-emerald-500 text-slate-950'
-                                  : 'border-[var(--border-strong)]'
-                              }`}
-                            >
-                              {done && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                            </span>
-                            <span
-                              className={`text-sm leading-snug ${
-                                done
-                                  ? 'line-through text-[var(--text-muted)]'
-                                  : 'text-[var(--text-primary)]'
-                              }`}
-                            >
-                              {isBn ? topic.titleBn : topic.titleEn}
-                            </span>
-                          </button>
-                          {(topic.targetDateLabelEn || topic.targetDateLabelBn) && (
-                            <span className="font-clock text-[10px] px-2 py-0.5 rounded-md card-surface text-[var(--text-muted)] shrink-0">
-                              {isBn ? topic.targetDateLabelBn : topic.targetDateLabelEn}
-                            </span>
-                          )}
-                          {topic.isCustom && (
-                            <button
-                              onClick={() => deleteCustomTopic(topic.id)}
-                              className="p-1 text-[var(--text-muted)] hover:text-rose-500 transition-colors"
-                              aria-label="Delete custom topic"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Add Custom Topic Form */}
-          <form onSubmit={handleAddTopic} className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row gap-2">
-            <select
-              value={newTopicSubject}
-              onChange={(e) => setNewTopicSubject(e.target.value as SubjectCode)}
-              className="h-10 px-3 rounded-xl card-inset text-xs font-semibold sm:w-28"
-              aria-label="Subject"
-            >
-              {CORE_STUDY_SUBJECTS.map((code) => (
-                <option key={code} value={code}>
-                  {isBn ? SUBJECTS[code].shortBn : code}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={newTopicTitle}
-              onChange={(e) => setNewTopicTitle(e.target.value)}
-              placeholder={
-                isBn ? 'নতুন টপিক বা অধ্যায়ের নাম লিখো...' : 'Add custom topic or past question...'
-              }
-              className="flex-1 h-10 px-3.5 rounded-xl card-inset text-sm placeholder:text-[var(--text-muted)]"
-            />
-            <button
-              type="submit"
-              disabled={!newTopicTitle.trim()}
-              className="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              {isBn ? 'যোগ করো' : 'Add'}
-            </button>
-          </form>
-        </section>
-      </div>
     </div>
   );
 };

@@ -118,8 +118,8 @@ export const SettingsView: React.FC = () => {
   const handleReset = () => {
     const confirmed = window.confirm(
       isBn
-        ? 'সব লোকাল ডেটা (সেশন, নোট, টপিক অগ্রগতি) মুছে ফেলতে চাও?'
-        : 'Clear all local data (sessions, notes, topic progress)? This cannot be undone.'
+        ? 'সব লোকাল ডেটা (সেশন ও সেটিংস) মুছে ফেলতে চাও?'
+        : 'Clear all local data (sessions and settings)? This cannot be undone.'
     );
     if (!confirmed) return;
     resetAllData();

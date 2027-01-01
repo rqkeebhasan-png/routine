@@ -3,10 +3,7 @@ import type {
   BackupPayload,
   DailyRuleCheckMap,
   ExamOffsetMap,
-  RecallNote,
   StudySessionRecord,
-  TopicItem,
-  TopicProgressMap,
 } from '../../types';
 import { DEFAULT_SETTINGS } from './appwriteConfig';
 import type { DataAdapter } from './DataAdapter';
@@ -17,9 +14,6 @@ const PREFIX = 'pstu_routine_v1_';
 const KEYS = {
   settings: `${PREFIX}settings`,
   sessions: `${PREFIX}sessions`,
-  topicProgress: `${PREFIX}topic_progress`,
-  customTopics: `${PREFIX}custom_topics`,
-  recallNotes: `${PREFIX}recall_notes`,
   dailyRules: `${PREFIX}daily_rules`,
   examOffsets: `${PREFIX}exam_offsets`,
 } as const;
@@ -74,32 +68,6 @@ export class LocalStorageAdapter implements DataAdapter {
     this.saveSessions(list);
   }
 
-  getTopicProgress(): TopicProgressMap {
-    return safeRead<TopicProgressMap>(KEYS.topicProgress, {});
-  }
-
-  saveTopicProgress(map: TopicProgressMap): void {
-    safeWrite(KEYS.topicProgress, map);
-  }
-
-  getCustomTopics(): TopicItem[] {
-    const list = safeRead<TopicItem[]>(KEYS.customTopics, []);
-    return Array.isArray(list) ? list : [];
-  }
-
-  saveCustomTopics(topics: TopicItem[]): void {
-    safeWrite(KEYS.customTopics, topics);
-  }
-
-  getRecallNotes(): RecallNote[] {
-    const list = safeRead<RecallNote[]>(KEYS.recallNotes, []);
-    return Array.isArray(list) ? list : [];
-  }
-
-  saveRecallNotes(notes: RecallNote[]): void {
-    safeWrite(KEYS.recallNotes, notes);
-  }
-
   getDailyRules(): DailyRuleCheckMap {
     return safeRead<DailyRuleCheckMap>(KEYS.dailyRules, {});
   }
@@ -122,9 +90,6 @@ export class LocalStorageAdapter implements DataAdapter {
       exportedAt: new Date().toISOString(),
       settings: this.getSettings(),
       sessions: this.getSessions(),
-      topicProgress: this.getTopicProgress(),
-      customTopics: this.getCustomTopics(),
-      recallNotes: this.getRecallNotes(),
       dailyRules: this.getDailyRules(),
       examOffsets: this.getExamOffsets(),
     };
@@ -136,9 +101,6 @@ export class LocalStorageAdapter implements DataAdapter {
     }
     if (payload.settings) this.saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings });
     if (Array.isArray(payload.sessions)) this.saveSessions(payload.sessions);
-    if (payload.topicProgress) this.saveTopicProgress(payload.topicProgress);
-    if (Array.isArray(payload.customTopics)) this.saveCustomTopics(payload.customTopics);
-    if (Array.isArray(payload.recallNotes)) this.saveRecallNotes(payload.recallNotes);
     if (payload.dailyRules) this.saveDailyRules(payload.dailyRules);
     if (payload.examOffsets) this.saveExamOffsets(payload.examOffsets);
   }

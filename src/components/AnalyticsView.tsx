@@ -316,7 +316,7 @@ export const AnalyticsView: React.FC = () => {
             onChange={(e) => setManualSubject(e.target.value as SubjectCode)}
             className="h-10 px-3 rounded-xl card-inset text-xs font-medium"
           >
-            {[...CORE_STUDY_SUBJECTS, 'RECALL' as SubjectCode].map((code) => (
+            {CORE_STUDY_SUBJECTS.map((code) => (
               <option key={code} value={code}>
                 {isBn ? SUBJECTS[code].shortBn : code}
               </option>
@@ -334,7 +334,6 @@ export const AnalyticsView: React.FC = () => {
             <option value="midday">{isBn ? 'দুপুর (১০:৩০–১)' : 'Midday (10:30–1)'}</option>
             <option value="afternoon">{isBn ? 'বিকাল (২:৩০–৫)' : 'Afternoon (2:30–5)'}</option>
             <option value="evening">{isBn ? 'সন্ধ্যা (৭–৯)' : 'Evening (7–9)'}</option>
-            <option value="recall">{isBn ? 'রিকল (৯:৩০–১০)' : 'Recall (9:30–10)'}</option>
           </select>
           <input
             type="number"

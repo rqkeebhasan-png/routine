@@ -4,21 +4,11 @@ import type {
   BackupPayload,
   DailyRuleCheckMap,
   ExamOffsetMap,
-  RecallNote,
   StudySessionRecord,
-  TopicItem,
-  TopicProgressMap,
 } from '../../types';
 import { getAppwriteAccount, getAppwriteTablesDB } from './appwriteClient';
 import { APPWRITE_CONFIG } from './appwriteConfig';
-import {
-  makeAppwriteRowId,
-  mergeCustomTopics,
-  mergeRecallNotes,
-  mergeSessions,
-  mergeTopicProgress,
-  ownerPermissions,
-} from './syncUtils';
+import { makeAppwriteRowId, mergeSessions, ownerPermissions } from './syncUtils';
 
 const DB_ID = APPWRITE_CONFIG.databaseId;
 const COL = APPWRITE_CONFIG.collections;
@@ -175,80 +165,6 @@ export async function removeSession(userId: string, sessionId: string): Promise<
   }
 }
 
-export async function pushTopicProgress(
-  userId: string,
-  topicId: string,
-  entry: { completed: boolean; completedAt?: string; updatedAt: string },
-  meta?: { subject: TopicItem['subject']; title?: string; groupLabel?: string; isCustom?: boolean }
-): Promise<void> {
-  const db = getAppwriteTablesDB();
-  await db.upsertRow({
-    databaseId: DB_ID,
-    tableId: COL.topicProgress,
-    rowId: makeAppwriteRowId(userId, topicId),
-    data: {
-      userId,
-      topicId,
-      subject: meta?.subject ?? 'CIT',
-      title: meta?.title ?? null,
-      groupLabel: meta?.groupLabel ?? null,
-      isCustom: Boolean(meta?.isCustom),
-      completed: Boolean(entry.completed),
-      completedAt: entry.completedAt ?? null,
-      updatedAt: entry.updatedAt,
-    },
-    permissions: ownerPermissions(userId),
-  });
-}
-
-export async function removeTopicRow(userId: string, topicId: string): Promise<void> {
-  const db = getAppwriteTablesDB();
-  try {
-    await db.deleteRow({
-      databaseId: DB_ID,
-      tableId: COL.topicProgress,
-      rowId: makeAppwriteRowId(userId, topicId),
-    });
-  } catch {
-    // Ignore if not present
-  }
-}
-
-export async function pushRecallNote(userId: string, note: RecallNote): Promise<void> {
-  const db = getAppwriteTablesDB();
-  await db.upsertRow({
-    databaseId: DB_ID,
-    tableId: COL.recallNotes,
-    rowId: makeAppwriteRowId(userId, note.id),
-    data: {
-      userId,
-      clientId: note.id,
-      subject: note.subject,
-      kind: note.kind,
-      prompt: note.prompt.slice(0, 500),
-      answer: (note.answer || '').slice(0, 4000),
-      dateKey: note.dateKey,
-      mastered: Boolean(note.mastered),
-      createdAt: note.createdAt,
-      updatedAt: note.updatedAt,
-    },
-    permissions: ownerPermissions(userId),
-  });
-}
-
-export async function removeRecallNote(userId: string, noteId: string): Promise<void> {
-  const db = getAppwriteTablesDB();
-  try {
-    await db.deleteRow({
-      databaseId: DB_ID,
-      tableId: COL.recallNotes,
-      rowId: makeAppwriteRowId(userId, noteId),
-    });
-  } catch {
-    // Ignore if not present
-  }
-}
-
 export async function pushDailyRule(
   userId: string,
   dateKey: string,
@@ -302,9 +218,6 @@ type AnyRow = Models.DefaultRow;
 export interface MergedSyncResult {
   settings: AppSettings;
   sessions: StudySessionRecord[];
-  topicProgress: TopicProgressMap;
-  customTopics: TopicItem[];
-  recallNotes: RecallNote[];
   dailyRules: DailyRuleCheckMap;
   examOffsets: ExamOffsetMap;
   syncedAt: string;
@@ -312,21 +225,17 @@ export interface MergedSyncResult {
 
 export async function syncFullState(
   userId: string,
-  local: BackupPayload,
-  allTopicsById: Record<string, TopicItem>
+  local: BackupPayload
 ): Promise<MergedSyncResult> {
   const db = getAppwriteTablesDB();
   const q = [Query.equal('userId', userId), Query.limit(500)];
 
-  const [settingsRes, sessionsRes, topicsRes, notesRes, rulesRes, offsetsRes] =
-    await Promise.all([
-      db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.userSettings, queries: q }),
-      db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.studySessions, queries: q }),
-      db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.topicProgress, queries: q }),
-      db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.recallNotes, queries: q }),
-      db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.dailyRules, queries: q }),
-      db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.examOffsets, queries: q }),
-    ]);
+  const [settingsRes, sessionsRes, rulesRes, offsetsRes] = await Promise.all([
+    db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.userSettings, queries: q }),
+    db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.studySessions, queries: q }),
+    db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.dailyRules, queries: q }),
+    db.listRows<AnyRow>({ databaseId: DB_ID, tableId: COL.examOffsets, queries: q }),
+  ]);
 
   // 1. Settings (LWW)
   let mergedSettings = local.settings;
@@ -389,88 +298,7 @@ export async function syncFullState(
       .map((s) => pushSession(userId, s))
   );
 
-  // 3. Topic Progress + Custom Topics
-  const remoteProgress: TopicProgressMap = {};
-  const remoteCustom: TopicItem[] = [];
-  topicsRes.rows.forEach((r, idx) => {
-    const topicId = String(r.topicId);
-    remoteProgress[topicId] = {
-      completed: Boolean(r.completed),
-      completedAt: r.completedAt ? String(r.completedAt) : undefined,
-      updatedAt: String(r.updatedAt),
-    };
-    if (r.isCustom && r.title) {
-      remoteCustom.push({
-        id: topicId,
-        subject: r.subject,
-        groupEn: String(r.groupLabel || `${r.subject} · Custom`),
-        groupBn: String(r.groupLabel || `${r.subject} · কাস্টম`),
-        titleEn: String(r.title),
-        titleBn: String(r.title),
-        isCustom: true,
-        order: 100 + idx,
-      });
-    }
-  });
-  const mergedProgress = mergeTopicProgress(local.topicProgress, remoteProgress);
-  const mergedCustom = mergeCustomTopics(local.customTopics, remoteCustom);
-  const customById = new Map(mergedCustom.map((t) => [t.id, t]));
-
-  const topicIdsToPush = new Set([
-    ...Object.keys(mergedProgress),
-    ...mergedCustom.map((c) => c.id),
-  ]);
-  await Promise.all(
-    Array.from(topicIdsToPush)
-      .filter((tid) => {
-        const rem = remoteProgress[tid];
-        const loc = mergedProgress[tid];
-        if (!rem) return true;
-        if (loc && loc.updatedAt > rem.updatedAt) return true;
-        return false;
-      })
-      .map((tid) => {
-        const custom = customById.get(tid);
-        const builtIn = allTopicsById[tid];
-        const entry = mergedProgress[tid] ?? {
-          completed: false,
-          updatedAt: new Date().toISOString(),
-        };
-        return pushTopicProgress(userId, tid, entry, {
-          subject: custom?.subject ?? builtIn?.subject ?? 'CIT',
-          title: custom?.titleEn,
-          groupLabel: custom?.groupEn,
-          isCustom: Boolean(custom),
-        });
-      })
-  );
-
-  // 4. Recall Notes
-  const remoteNotes: RecallNote[] = notesRes.rows.map((r) => ({
-    id: String(r.clientId),
-    userId,
-    subject: r.subject,
-    kind: r.kind,
-    prompt: String(r.prompt),
-    answer: String(r.answer ?? ''),
-    dateKey: String(r.dateKey),
-    mastered: Boolean(r.mastered),
-    createdAt: String(r.createdAt),
-    updatedAt: String(r.updatedAt),
-    syncStatus: 'synced',
-  }));
-  const mergedNotes = mergeRecallNotes(local.recallNotes, remoteNotes);
-  const remoteNoteMap = new Map(remoteNotes.map((n) => [n.id, n]));
-  await Promise.all(
-    mergedNotes
-      .filter((n) => {
-        const rem = remoteNoteMap.get(n.id);
-        return !rem || n.updatedAt > rem.updatedAt;
-      })
-      .map((n) => pushRecallNote(userId, n))
-  );
-
-  // 5. Daily Rules (union merge favoring checked = true if remote missing)
+  // 3. Daily Rules
   const mergedRules: DailyRuleCheckMap = { ...local.dailyRules };
   for (const r of rulesRes.rows) {
     const dKey = String(r.dateKey);
@@ -486,7 +314,7 @@ export async function syncFullState(
     Object.entries(mergedRules).map(([dKey, checks]) => pushDailyRule(userId, dKey, checks))
   );
 
-  // 6. Exam Offsets
+  // 4. Exam Offsets
   const mergedOffsets: ExamOffsetMap = { ...local.examOffsets };
   for (const r of offsetsRes.rows) {
     const dKey = String(r.dateKey);
@@ -504,9 +332,6 @@ export async function syncFullState(
   return {
     settings: mergedSettings,
     sessions: mergedSessions.map((s) => ({ ...s, syncStatus: 'synced' })),
-    topicProgress: mergedProgress,
-    customTopics: mergedCustom,
-    recallNotes: mergedNotes.map((n) => ({ ...n, syncStatus: 'synced' })),
     dailyRules: mergedRules,
     examOffsets: mergedOffsets,
     syncedAt: new Date().toISOString(),

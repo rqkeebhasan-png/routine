@@ -1,18 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { INITIAL_TOPICS, SUBJECTS } from '../data/studyPlan';
+import { SUBJECTS } from '../data/studyPlan';
 import { computeTimerSnapshot, getBlockElapsedFocusSeconds } from '../engine/timerEngine';
 import { dataAdapter } from '../services/storage';
 import {
   getCurrentCloudUser,
   pushDailyRule,
   pushExamOffset,
-  pushRecallNote,
   pushSession,
   pushSettings,
-  pushTopicProgress,
-  removeRecallNote,
   removeSession,
-  removeTopicRow,
   signInWithEmail,
   signOutCloudUser,
   signUpWithEmail,
@@ -25,18 +21,15 @@ import type {
   BackupPayload,
   DailyRuleCheckMap,
   ExamOffsetMap,
-  RecallNote,
   StudyRule,
   StudySessionRecord,
   SubjectCode,
-  TopicItem,
-  TopicProgressMap,
   ViewRoute,
 } from '../types';
 import { playChime, showBrowserNotification } from '../utils/audio';
 import { formatHMS, formatMS } from '../utils/format';
 
-const VALID_ROUTES: ViewRoute[] = ['timer', 'schedule', 'exams', 'recall', 'analytics', 'settings'];
+const VALID_ROUTES: ViewRoute[] = ['timer', 'schedule', 'exams', 'analytics', 'settings'];
 
 function parseHashRoute(): ViewRoute {
   const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0].toLowerCase();
@@ -77,24 +70,6 @@ interface AppContextValue {
     blockId: StudySessionRecord['blockId'];
   }) => void;
   deleteSession: (id: string) => void;
-
-  // Topics
-  allTopics: TopicItem[];
-  topicProgress: TopicProgressMap;
-  toggleTopic: (topicId: string) => void;
-  addCustomTopic: (subject: SubjectCode, title: string, targetDateLabel?: string) => void;
-  deleteCustomTopic: (topicId: string) => void;
-
-  // Recall Notes
-  recallNotes: RecallNote[];
-  addRecallNote: (input: {
-    subject: SubjectCode;
-    kind: RecallNote['kind'];
-    prompt: string;
-    answer: string;
-  }) => void;
-  toggleRecallMastered: (id: string) => void;
-  deleteRecallNote: (id: string) => void;
 
   // Daily Rules
   dailyRules: DailyRuleCheckMap;
@@ -138,13 +113,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [settings, setSettings] = useState<AppSettings>(() => dataAdapter.getSettings());
   const [sessions, setSessions] = useState<StudySessionRecord[]>(() => dataAdapter.getSessions());
-  const [topicProgress, setTopicProgress] = useState<TopicProgressMap>(() =>
-    dataAdapter.getTopicProgress()
-  );
-  const [customTopics, setCustomTopics] = useState<TopicItem[]>(() =>
-    dataAdapter.getCustomTopics()
-  );
-  const [recallNotes, setRecallNotes] = useState<RecallNote[]>(() => dataAdapter.getRecallNotes());
   const [dailyRules, setDailyRules] = useState<DailyRuleCheckMap>(() =>
     dataAdapter.getDailyRules()
   );
@@ -405,24 +373,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudError(null);
     try {
       const localBackup = dataAdapter.exportBackup();
-      const mapById: Record<string, TopicItem> = {};
-      for (const t of [...INITIAL_TOPICS, ...localBackup.customTopics]) {
-        mapById[t.id] = t;
-      }
-      const merged = await syncFullState(user.id, localBackup, mapById);
+      const merged = await syncFullState(user.id, localBackup);
       dataAdapter.saveSettings(merged.settings);
       dataAdapter.saveSessions(merged.sessions);
-      dataAdapter.saveTopicProgress(merged.topicProgress);
-      dataAdapter.saveCustomTopics(merged.customTopics);
-      dataAdapter.saveRecallNotes(merged.recallNotes);
       dataAdapter.saveDailyRules(merged.dailyRules);
       dataAdapter.saveExamOffsets(merged.examOffsets);
 
       setSettings(merged.settings);
       setSessions(merged.sessions);
-      setTopicProgress(merged.topicProgress);
-      setCustomTopics(merged.customTopics);
-      setRecallNotes(merged.recallNotes);
       setDailyRules(merged.dailyRules);
       setExamOffsets(merged.examOffsets);
       setCloudLastSyncedAt(merged.syncedAt);
@@ -665,143 +623,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [sessions]
   );
 
-  const allTopics = useMemo(
-    () => [...INITIAL_TOPICS, ...customTopics].sort((a, b) => a.order - b.order),
-    [customTopics]
-  );
-
-  const toggleTopic = useCallback(
-    (topicId: string) => {
-      setTopicProgress((prev) => {
-        const current = prev[topicId]?.completed ?? false;
-        const nowIso = new Date().toISOString();
-        const entry = {
-          completed: !current,
-          completedAt: !current ? nowIso : undefined,
-          updatedAt: nowIso,
-        };
-        const next: TopicProgressMap = {
-          ...prev,
-          [topicId]: entry,
-        };
-        dataAdapter.saveTopicProgress(next);
-        if (cloudUserRef.current) {
-          const found = [...INITIAL_TOPICS, ...customTopics].find((t) => t.id === topicId);
-          pushTopicProgress(cloudUserRef.current.id, topicId, entry, {
-            subject: found?.subject ?? 'CIT',
-            title: found?.isCustom ? found.titleEn : undefined,
-            groupLabel: found?.isCustom ? found.groupEn : undefined,
-            isCustom: Boolean(found?.isCustom),
-          }).catch(() => {});
-        }
-        return next;
-      });
-    },
-    [customTopics]
-  );
-
-  const addCustomTopic = useCallback(
-    (subject: SubjectCode, title: string, targetDateLabel?: string) => {
-      const trimmed = title.trim();
-      if (!trimmed) return;
-      const newTopic: TopicItem = {
-        id: makeId('topic'),
-        subject,
-        groupEn: `${SUBJECTS[subject].shortEn} · Custom`,
-        groupBn: `${SUBJECTS[subject].shortBn} · কাস্টম`,
-        titleEn: trimmed,
-        titleBn: trimmed,
-        targetDateLabelEn: targetDateLabel || undefined,
-        targetDateLabelBn: targetDateLabel || undefined,
-        isCustom: true,
-        order: 100 + customTopics.length,
-      };
-      const next = [...customTopics, newTopic];
-      setCustomTopics(next);
-      dataAdapter.saveCustomTopics(next);
-      if (cloudUserRef.current) {
-        pushTopicProgress(
-          cloudUserRef.current.id,
-          newTopic.id,
-          { completed: false, updatedAt: new Date().toISOString() },
-          { subject: newTopic.subject, title: newTopic.titleEn, groupLabel: newTopic.groupEn, isCustom: true }
-        ).catch(() => {});
-      }
-    },
-    [customTopics]
-  );
-
-  const deleteCustomTopic = useCallback(
-    (topicId: string) => {
-      const next = customTopics.filter((t) => t.id !== topicId);
-      setCustomTopics(next);
-      dataAdapter.saveCustomTopics(next);
-      if (cloudUserRef.current) {
-        removeTopicRow(cloudUserRef.current.id, topicId).catch(() => {});
-      }
-    },
-    [customTopics]
-  );
-
-  const addRecallNote = useCallback(
-    (input: {
-      subject: SubjectCode;
-      kind: RecallNote['kind'];
-      prompt: string;
-      answer: string;
-    }) => {
-      const nowIso = new Date().toISOString();
-      const note: RecallNote = {
-        id: makeId('note'),
-        subject: input.subject,
-        kind: input.kind,
-        prompt: input.prompt.trim(),
-        answer: input.answer.trim(),
-        dateKey: snapshot.dateKey,
-        mastered: false,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        syncStatus: 'local',
-      };
-      const next = [note, ...recallNotes];
-      setRecallNotes(next);
-      dataAdapter.saveRecallNotes(next);
-      if (cloudUserRef.current) {
-        pushRecallNote(cloudUserRef.current.id, note).catch(() => {});
-      }
-    },
-    [recallNotes, snapshot.dateKey]
-  );
-
-  const toggleRecallMastered = useCallback(
-    (id: string) => {
-      let changed: RecallNote | null = null;
-      const next = recallNotes.map((n) => {
-        if (n.id !== id) return n;
-        changed = { ...n, mastered: !n.mastered, updatedAt: new Date().toISOString() };
-        return changed;
-      });
-      setRecallNotes(next);
-      dataAdapter.saveRecallNotes(next);
-      if (cloudUserRef.current && changed) {
-        pushRecallNote(cloudUserRef.current.id, changed).catch(() => {});
-      }
-    },
-    [recallNotes]
-  );
-
-  const deleteRecallNote = useCallback(
-    (id: string) => {
-      const next = recallNotes.filter((n) => n.id !== id);
-      setRecallNotes(next);
-      dataAdapter.saveRecallNotes(next);
-      if (cloudUserRef.current) {
-        removeRecallNote(cloudUserRef.current.id, id).catch(() => {});
-      }
-    },
-    [recallNotes]
-  );
-
   const toggleDailyRule = useCallback((dateKey: string, ruleId: StudyRule['id']) => {
     setDailyRules((prev) => {
       const dayMap = prev[dateKey] ?? {};
@@ -856,9 +677,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dataAdapter.importBackup(payload);
     setSettings(dataAdapter.getSettings());
     setSessions(dataAdapter.getSessions());
-    setTopicProgress(dataAdapter.getTopicProgress());
-    setCustomTopics(dataAdapter.getCustomTopics());
-    setRecallNotes(dataAdapter.getRecallNotes());
     setDailyRules(dataAdapter.getDailyRules());
     setExamOffsets(dataAdapter.getExamOffsets());
   }, []);
@@ -867,9 +685,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dataAdapter.clearAll();
     setSettings(dataAdapter.getSettings());
     setSessions([]);
-    setTopicProgress({});
-    setCustomTopics([]);
-    setRecallNotes([]);
     setDailyRules({});
     setExamOffsets({});
   }, []);
@@ -894,15 +709,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     completeActiveSession,
     addManualSession,
     deleteSession,
-    allTopics,
-    topicProgress,
-    toggleTopic,
-    addCustomTopic,
-    deleteCustomTopic,
-    recallNotes,
-    addRecallNote,
-    toggleRecallMastered,
-    deleteRecallNote,
     dailyRules,
     toggleDailyRule,
     examOffsets,

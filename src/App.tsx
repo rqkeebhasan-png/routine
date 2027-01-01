@@ -3,7 +3,6 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { AuthModal } from './components/AuthModal';
 import { ExamsView } from './components/ExamsView';
 import { Layout } from './components/Layout';
-import { RecallView } from './components/RecallView';
 import { ScheduleView } from './components/ScheduleView';
 import { SettingsView } from './components/SettingsView';
 import { TimerView } from './components/TimerView';
@@ -19,7 +18,6 @@ const AppContent: React.FC = () => {
         {route === 'timer' && <TimerView />}
         {route === 'schedule' && <ScheduleView />}
         {route === 'exams' && <ExamsView />}
-        {route === 'recall' && <RecallView />}
         {route === 'analytics' && <AnalyticsView />}
         {route === 'settings' && <SettingsView />}
       </Layout>

@@ -11,7 +11,7 @@ import {
 } from '../utils/format';
 
 export const ExamsView: React.FC = () => {
-  const { settings, snapshot, sessions, allTopics, topicProgress } = useApp();
+  const { settings, snapshot, sessions } = useApp();
   const isBn = settings.language === 'bn';
 
   const loggedBySubject = useMemo(() => {
@@ -68,8 +68,6 @@ export const ExamsView: React.FC = () => {
             const isLive = startMs <= snapshot.nowMs && endMs > snapshot.nowMs;
             const isNext = exam.id === nextTheoryId;
 
-            const subjTopics = allTopics.filter((t) => t.subject === exam.subjectCode);
-            const doneTopics = subjTopics.filter((t) => topicProgress[t.id]?.completed).length;
             const loggedMin = (loggedBySubject[exam.subjectCode] ?? 0) / 60;
 
             return (
@@ -141,7 +139,7 @@ export const ExamsView: React.FC = () => {
                   </div>
                 )}
 
-                {/* Logged Hours & Topic Readiness */}
+                {/* Logged Hours */}
                 <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs">
                   <div className="flex items-center justify-between text-[var(--text-secondary)]">
                     <span>{isBn ? 'লগ করা সময়' : 'Logged Focus'}</span>
@@ -149,15 +147,6 @@ export const ExamsView: React.FC = () => {
                       {formatMinutesShort(loggedMin, settings.language, settings.numerals)}
                     </span>
                   </div>
-                  {subjTopics.length > 0 && (
-                    <div className="flex items-center justify-between text-[var(--text-secondary)]">
-                      <span>{isBn ? 'টপিক সম্পন্ন' : 'Topics Done'}</span>
-                      <span className="font-clock font-semibold text-[var(--text-primary)]">
-                        {localizeDigits(doneTopics, settings.numerals)}/
-                        {localizeDigits(subjTopics.length, settings.numerals)}
-                      </span>
-                    </div>
-                  )}
                   {exam.nextStudySubject && (
                     <div className="text-[11px] text-[var(--text-muted)]">
                       {isBn

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   BarChart3,
-  BookOpenCheck,
   CalendarClock,
   Clock,
   Eye,
@@ -28,7 +27,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'timer', labelEn: 'Timer', labelBn: 'টাইমার', icon: Clock },
   { id: 'schedule', labelEn: 'Routine', labelBn: 'রুটিন', icon: CalendarClock },
   { id: 'exams', labelEn: 'Exams', labelBn: 'পরীক্ষা', icon: GraduationCap },
-  { id: 'recall', labelEn: 'Recall', labelBn: 'রিভিশন', icon: BookOpenCheck },
   { id: 'analytics', labelEn: 'Progress', labelBn: 'অগ্রগতি', icon: BarChart3 },
   { id: 'settings', labelEn: 'Settings', labelBn: 'সেটিংস', icon: Settings },
 ];

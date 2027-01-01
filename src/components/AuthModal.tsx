@@ -76,7 +76,7 @@ export const AuthModal: React.FC = () => {
             <p className="text-xs text-[var(--text-muted)]">
               {isBn
                 ? 'Appwrite-এর মাধ্যমে সব ডিভাইসে রুটিন ও সেশন সিঙ্ক হবে।'
-                : 'Sync your routine, logs, and recall notes via Appwrite.'}
+                : 'Sync your routine and study logs via Appwrite.'}
             </p>
           </div>
         </div>

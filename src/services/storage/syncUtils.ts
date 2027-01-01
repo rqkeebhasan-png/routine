@@ -1,5 +1,5 @@
 import { Permission, Role } from 'appwrite';
-import type { RecallNote, StudySessionRecord, TopicItem, TopicProgressMap } from '../../types';
+import type { StudySessionRecord } from '../../types';
 
 /**
  * Generates a deterministic, valid Appwrite row ID (always 32 chars: 'r' + 31 hex chars)
@@ -20,7 +20,6 @@ export function makeAppwriteRowId(userId: string, key: string): string {
     h4 = Math.imul(h4 ^ (ch + (i << 1)), 0x27d4eb2f) >>> 0;
   }
 
-  // Final avalanche mix
   h1 = (h1 ^ (h1 >>> 16)) >>> 0;
   h2 = (h2 ^ (h2 >>> 15)) >>> 0;
   h3 = (h3 ^ (h3 >>> 13)) >>> 0;
@@ -88,53 +87,4 @@ export function mergeSessions(
   return Array.from(map.values()).sort(
     (a, b) => toMs(b.lastUpdatedAt) - toMs(a.lastUpdatedAt)
   );
-}
-
-/**
- * Merges recall notes using Last-Write-Wins on `updatedAt`.
- */
-export function mergeRecallNotes(
-  local: RecallNote[],
-  remote: RecallNote[]
-): RecallNote[] {
-  const map = new Map<string, RecallNote>();
-  for (const r of remote) {
-    map.set(r.id, { ...r, syncStatus: 'synced' });
-  }
-  for (const l of local) {
-    const existing = map.get(l.id);
-    if (!existing || toMs(l.updatedAt) >= toMs(existing.updatedAt)) {
-      map.set(l.id, l);
-    }
-  }
-  return Array.from(map.values()).sort(
-    (a, b) => toMs(b.updatedAt) - toMs(a.updatedAt)
-  );
-}
-
-/**
- * Merges topic completion maps using Last-Write-Wins on `updatedAt`.
- */
-export function mergeTopicProgress(
-  local: TopicProgressMap,
-  remote: TopicProgressMap
-): TopicProgressMap {
-  const out: TopicProgressMap = { ...remote };
-  for (const [id, entry] of Object.entries(local)) {
-    const existing = out[id];
-    if (!existing || toMs(entry.updatedAt) >= toMs(existing.updatedAt)) {
-      out[id] = entry;
-    }
-  }
-  return out;
-}
-
-/**
- * Merges custom topics by `id`.
- */
-export function mergeCustomTopics(local: TopicItem[], remote: TopicItem[]): TopicItem[] {
-  const map = new Map<string, TopicItem>();
-  for (const r of remote) map.set(r.id, r);
-  for (const l of local) map.set(l.id, l);
-  return Array.from(map.values()).sort((a, b) => a.order - b.order);
 }

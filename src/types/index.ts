@@ -4,7 +4,7 @@ export type Language = 'en' | 'bn';
 export type NumeralSystem = 'latn' | 'beng';
 export type ThemeMode = 'dark' | 'light';
 export type ChimeStyle = 'bell' | 'wood' | 'soft';
-export type ViewRoute = 'timer' | 'schedule' | 'exams' | 'recall' | 'analytics' | 'settings';
+export type ViewRoute = 'timer' | 'schedule' | 'exams' | 'analytics' | 'settings';
 
 export type SyncStatus = 'local' | 'pending' | 'synced';
 
@@ -195,28 +195,6 @@ export interface StudySessionRecord {
   syncStatus: SyncStatus;
 }
 
-export interface RecallNote {
-  id: string;
-  userId?: string;
-  subject: SubjectCode;
-  kind: 'formula' | 'mistake' | 'concept';
-  prompt: string;
-  answer: string;
-  dateKey: string;
-  mastered: boolean;
-  createdAt: string;
-  updatedAt: string;
-  syncStatus: SyncStatus;
-}
-
-export interface TopicProgressMap {
-  [topicId: string]: {
-    completed: boolean;
-    completedAt?: string;
-    updatedAt: string;
-  };
-}
-
 export interface DailyRuleCheckMap {
   [dateKey: string]: {
     [ruleId in StudyRule['id']]?: boolean;
@@ -235,9 +213,6 @@ export interface BackupPayload {
   exportedAt: string;
   settings: AppSettings;
   sessions: StudySessionRecord[];
-  topicProgress: TopicProgressMap;
-  customTopics: TopicItem[];
-  recallNotes: RecallNote[];
   dailyRules: DailyRuleCheckMap;
   examOffsets: ExamOffsetMap;
 }

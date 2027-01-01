@@ -142,8 +142,6 @@ export const TimerView: React.FC = () => {
     [todayLoggedBySubject]
   );
 
-  const recallLoggedSeconds = todayLoggedBySubject.RECALL ?? 0;
-
   // Next Exam
   const nextExamInfo = useMemo(
     () => getNextExam(snapshot.nowMs, settings.timezoneLock),
@@ -588,8 +586,7 @@ export const TimerView: React.FC = () => {
                 </p>
               </div>
               <span className="font-clock text-xs px-2.5 py-1 rounded-lg card-inset text-[var(--text-secondary)]">
-                {formatHours(snapshot.schedule.totalPlannedHours, settings.language, settings.numerals)}{' '}
-                + {isBn ? '৩০মি রিকল' : '30m recall'}
+                {formatHours(snapshot.schedule.totalPlannedHours, settings.language, settings.numerals)}
               </span>
             </div>
 
@@ -936,29 +933,6 @@ export const TimerView: React.FC = () => {
                   </div>
                 );
               })}
-
-              {/* Bonus 30m Active Recall Meter */}
-              <div className="pt-2 border-t border-[var(--border-subtle)]">
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-medium flex items-center gap-2 text-indigo-400">
-                    <Brain className="w-3.5 h-3.5" />
-                    {isBn ? 'সূত্র ও ভুল রিভিশন (৯:৩০–১০:০০)' : 'Active Recall (9:30–10:00 PM)'}
-                  </span>
-                  <span className="font-clock text-[var(--text-muted)]">
-                    {formatMinutesShort(recallLoggedSeconds / 60, settings.language, settings.numerals)}{' '}
-                    / {localizeDigits(30, settings.numerals)}
-                    {isBn ? ' মি' : 'm'}
-                  </span>
-                </div>
-                <div className="h-1.5 rounded-full card-inset overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-indigo-400 transition-all duration-500"
-                    style={{
-                      width: `${Math.min(100, (recallLoggedSeconds / 1800) * 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
             </div>
           </section>
 

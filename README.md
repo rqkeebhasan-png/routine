@@ -21,7 +21,6 @@ A wall-clock anchored **Fixed Timer Web Application** built for **PSTU CSE (Sess
 - **Exam Day Special Mode:** Automatically switches on **Jan 4, 10, 14, 18, and 25, 2027** to morning exam countdown + post-exam rest + configurable 4–5h recovery block for the next subject.
 - **Complete Exam Hub:** Live countdowns for all **5 Theory Exams** (10:00 AM) and **6 Practical/Oral Exams** (Group C, likely 2:00–4:00 PM) with notice board verification reminder.
 - **Bilingual (`EN` / `বাংলা`):** Live toggle for English and Bangla labels, plus Western (`123`) and Bengali (`১২৩`) numerals.
-- **Active Recall Notebook:** Quiz mode (answers hidden until clicked) for the nightly `9:30–10:00 PM` recall window.
 - **Progress & Analytics:** Per-subject hours vs plan target, daily 10h adherence SVG chart, offline session logger, and JSON backup export/import.
 - **Focus Zen Mode & Web Audio Chimes:** Full-screen distraction-free desk clock with Screen Wake Lock support and synthesized offline chimes (bell, woodblock, soft pulse).
 - **Time Preview Simulator:** Preview any date, focus round, 10m break, recall block, sleep window, or exam day in read-only mode without polluting real session logs.
@@ -50,7 +49,7 @@ npm run preview     # Preview built dist/ locally
 
 The project is pre-configured for zero-friction GitHub Pages deployment:
 - `vite.config.ts` uses `base: './'` (safe on `/routine/` subpath and custom domains)
-- Hash-based routing (`#/`, `#/schedule`, `#/exams`, `#/recall`, `#/analytics`, `#/settings`) prevents 404 errors on refresh
+- Hash-based routing (`#/`, `#/schedule`, `#/exams`, `#/analytics`, `#/settings`) prevents 404 errors on refresh
 - `public/.nojekyll` disables Jekyll processing
 - `.github/workflows/deploy.yml` runs `typecheck`, `test`, `build`, and deploys `dist/` on every push to `main`
 
