@@ -59,7 +59,7 @@ export const PrecisionDial: React.FC<PrecisionDialProps> = ({
   return (
     <div
       className="relative flex items-center justify-center select-none mx-auto"
-      style={{ width: size, height: size, maxWidth: '100%', aspectRatio: '1 / 1' }}
+      style={{ width: '100%', maxWidth: size, aspectRatio: '1 / 1' }}
     >
       <svg
         viewBox={`0 0 ${size} ${size}`}

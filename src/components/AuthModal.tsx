@@ -146,10 +146,11 @@ export const AuthModal: React.FC = () => {
                 <User className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  disabled={submitting}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={isBn ? 'তোমার নাম' : 'Your name'}
-                  className="w-full h-11 pl-10 pr-3 rounded-xl card-inset text-sm"
+                  className="w-full h-11 pl-10 pr-3 rounded-xl card-inset text-sm disabled:opacity-60"
                 />
               </div>
             </label>
@@ -164,11 +165,12 @@ export const AuthModal: React.FC = () => {
               <input
                 type="email"
                 required
+                disabled={submitting}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 autoComplete="email"
-                className="w-full h-11 pl-10 pr-3 rounded-xl card-inset text-sm"
+                className="w-full h-11 pl-10 pr-3 rounded-xl card-inset text-sm disabled:opacity-60"
               />
             </div>
           </label>
@@ -183,11 +185,12 @@ export const AuthModal: React.FC = () => {
                 type="password"
                 required
                 minLength={8}
+                disabled={submitting}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                className="w-full h-11 pl-10 pr-3 rounded-xl card-inset text-sm"
+                className="w-full h-11 pl-10 pr-3 rounded-xl card-inset text-sm disabled:opacity-60"
               />
             </div>
           </label>

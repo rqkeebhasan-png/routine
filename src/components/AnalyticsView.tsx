@@ -99,26 +99,22 @@ export const AnalyticsView: React.FC = () => {
   // Last 24 study dates for crisp bar chart
   const chartDates = useMemo(() => getDateRangeKeys('2027-01-01', '2027-01-24'), []);
 
-  // Day-scoped Session History entries (exact start -> end clock times + durations for historyDate ONLY)
+  // Day-scoped Session History entries (canonical dateKey matching bar chart & ScheduleView)
   const dayHistoryEntries = useMemo(() => {
     const ivRows = intervals
-      .filter((iv) => {
-        const startMs = Date.parse(iv.startAt);
-        const key = Number.isFinite(startMs)
-          ? getClockParts(startMs, settings.timezoneLock).dateKey
-          : iv.dateKey;
-        return key === historyDate;
-      })
+      .filter((iv) => iv.dateKey === historyDate)
       .map((iv) => {
-        const startMs = Date.parse(iv.startAt);
-        const endMs = Math.max(startMs, Date.parse(iv.endAt));
+        const rawStart = Date.parse(iv.startAt);
+        const startMs = Number.isFinite(rawStart) ? rawStart : 0;
+        const rawEnd = Date.parse(iv.endAt);
+        const endMs = Number.isFinite(rawEnd) ? Math.max(startMs, rawEnd) : startMs;
         const startParts = getClockParts(startMs, settings.timezoneLock);
         const endParts = getClockParts(endMs, settings.timezoneLock);
         const durSec = Number.isFinite(iv.durationSeconds) ? Math.max(0, iv.durationSeconds) : 0;
         return {
           id: iv.id,
           kind: 'timer' as const,
-          sortMs: Number.isFinite(startMs) ? startMs : 0,
+          sortMs: startMs,
           subject: iv.subject,
           startSec: startParts.secondsOfDay,
           endSec: endParts.secondsOfDay,
@@ -133,7 +129,7 @@ export const AnalyticsView: React.FC = () => {
       .map((s) => ({
         id: s.id,
         kind: 'manual' as const,
-        sortMs: Date.parse(s.checkedInAt) || 0,
+        sortMs: Number.isFinite(Date.parse(s.checkedInAt)) ? Date.parse(s.checkedInAt) : 0,
         subject: s.subject,
         startSec: 0,
         endSec: 0,
@@ -187,8 +183,8 @@ export const AnalyticsView: React.FC = () => {
     setManualMsg({
       kind: 'ok',
       text: isBn
-        ? `${SUBJECTS[manualSubject].nameBn} — ${formatMinutesShort(rounded, 'bn', settings.numerals)} যোগ হয়েছে।`
-        : `Logged ${formatMinutesShort(rounded, 'en', settings.numerals)} for ${SUBJECTS[manualSubject].shortEn}.`,
+        ? `${formatDateKey(manualDate, 'bn', settings.numerals)} · ${SUBJECTS[manualSubject].nameBn} — ${formatMinutesShort(rounded, 'bn', settings.numerals)} যোগ হয়েছে।`
+        : `${formatDateKey(manualDate, 'en', settings.numerals)} · Logged ${formatMinutesShort(rounded, 'en', settings.numerals)} for ${SUBJECTS[manualSubject].shortEn}.`,
     });
   };
 
@@ -420,13 +416,19 @@ export const AnalyticsView: React.FC = () => {
             type="date"
             aria-label={isBn ? 'তারিখ' : 'Session Date'}
             value={manualDate}
-            onChange={(e) => setManualDate(e.target.value)}
+            onChange={(e) => {
+              setManualDate(e.target.value);
+              setManualMsg(null);
+            }}
             className="h-10 px-3 rounded-xl card-inset text-xs font-clock"
           />
           <select
             aria-label={isBn ? 'বিষয়' : 'Subject'}
             value={manualSubject}
-            onChange={(e) => setManualSubject(e.target.value as SubjectCode)}
+            onChange={(e) => {
+              setManualSubject(e.target.value as SubjectCode);
+              setManualMsg(null);
+            }}
             className="h-10 px-3 rounded-xl card-inset text-xs font-medium"
           >
             {CORE_STUDY_SUBJECTS.map((code) => (
@@ -438,9 +440,10 @@ export const AnalyticsView: React.FC = () => {
           <select
             aria-label={isBn ? 'ব্লক' : 'Study Block'}
             value={manualBlock}
-            onChange={(e) =>
-              setManualBlock(e.target.value as StudySessionRecord['blockId'])
-            }
+            onChange={(e) => {
+              setManualBlock(e.target.value as StudySessionRecord['blockId']);
+              setManualMsg(null);
+            }}
             className="h-10 px-3 rounded-xl card-inset text-xs font-medium"
           >
             <option value="primary">{isBn ? 'প্রধান ব্লক' : 'Primary Block'}</option>
@@ -592,11 +595,18 @@ export const AnalyticsView: React.FC = () => {
                                 {isBn ? '● চলছে' : '● LIVE'}
                               </span>
                             ) : (
-                              formatWallClockSeconds(
-                                entry.endSec,
-                                settings.language,
-                                settings.numerals
-                              )
+                              <>
+                                {formatWallClockSeconds(
+                                  entry.endSec,
+                                  settings.language,
+                                  settings.numerals
+                                )}
+                                {entry.crossesMidnight && (
+                                  <span className="ml-1 text-[10px] text-amber-500 font-semibold">
+                                    {isBn ? '(+১ দিন)' : '(+1d)'}
+                                  </span>
+                                )}
+                              </>
                             )}
                           </span>
                         )}

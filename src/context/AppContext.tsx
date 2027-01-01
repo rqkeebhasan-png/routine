@@ -1,3 +1,4 @@
+import { AppwriteException } from 'appwrite';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SUBJECTS } from '../data/studyPlan';
 import {
@@ -94,7 +95,22 @@ function getManualSecondsFor(
 ): number {
   return sessions
     .filter((s) => isManualSession(s) && s.dateKey === dateKey && s.subject === subject)
-    .reduce((acc, s) => acc + (Number.isFinite(s.focusedSeconds) ? s.focusedSeconds : 0), 0);
+    .reduce((acc, s) => acc + (Number.isFinite(s.focusedSeconds) ? Math.max(0, s.focusedSeconds) : 0), 0);
+}
+
+function isMatchingActiveInterval(iv: TimerInterval, s: StudySessionRecord): boolean {
+  return (
+    iv.isActive &&
+    iv.dateKey === s.dateKey &&
+    iv.subject === s.subject &&
+    iv.blockId === s.blockId
+  );
+}
+
+function clampCloseEndAt(iv: TimerInterval, candidateMs: number): string {
+  const startMs = Date.parse(iv.startAt);
+  const safeMs = Number.isFinite(startMs) ? Math.max(startMs, candidateMs) : candidateMs;
+  return new Date(safeMs).toISOString();
 }
 
 function reconcileOrphanedSessions(raw: StudySessionRecord[]): {
@@ -234,10 +250,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const settingsRef = useRef<AppSettings>(settings);
   const examOffsetsRef = useRef<ExamOffsetMap>(examOffsets);
   const activeIntervalIdRef = useRef<string | null>(null);
+  const authGenRef = useRef<number>(0);
   const syncGenRef = useRef<number>(0);
+  const dirtyGenRef = useRef<number>(0);
   const syncInFlightRef = useRef<boolean>(false);
   const syncQueuedRef = useRef<boolean>(false);
   const pendingSyncRef = useRef<boolean>(false);
+  const retryHaltedRef = useRef<boolean>(false);
+  const retryCountRef = useRef<number>(0);
+  const nextRetryAtRef = useRef<number>(0);
   const lastSyncAttemptRef = useRef<number>(0);
 
   settingsRef.current = settings;
@@ -373,7 +394,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const customSessions = sessions
       .filter((s) => s.dateKey === snapshot.dateKey && isCustomSession(s))
       .slice()
-      .sort((a, b) => Date.parse(a.checkedInAt) - Date.parse(b.checkedInAt));
+      .sort((a, b) => (Date.parse(a.checkedInAt) || 0) - (Date.parse(b.checkedInAt) || 0));
 
     const countBySubject: Record<string, number> = {};
     return customSessions.map((s) => {
@@ -533,194 +554,251 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   previewBaseRef.current = previewBase;
 
   const trackPush = useCallback((promise: Promise<unknown>) => {
+    const gen = syncGenRef.current;
+    const uid = cloudUserRef.current?.id;
+    dirtyGenRef.current += 1;
     promise
       .then(() => {
-        if (!pendingSyncRef.current && cloudUserRef.current) {
+        if (syncGenRef.current !== gen || cloudUserRef.current?.id !== uid) return;
+        if (!pendingSyncRef.current) {
           setCloudLastSyncedAt(new Date().toISOString());
         }
       })
       .catch((err) => {
+        if (syncGenRef.current !== gen || cloudUserRef.current?.id !== uid) return;
         pendingSyncRef.current = true;
-        if (cloudUserRef.current) {
-          setCloudSyncState('error');
-          setCloudError(err instanceof Error ? err.message : 'Sync pending — will retry');
+        dirtyGenRef.current += 1;
+        if (err instanceof AppwriteException && (err.code === 401 || err.code === 403)) {
+          retryHaltedRef.current = true;
         }
+        const backoffSec = Math.min(300, 15 * Math.pow(2, retryCountRef.current));
+        retryCountRef.current += 1;
+        nextRetryAtRef.current = Date.now() + backoffSec * 1000;
+        setCloudSyncState('error');
+        setCloudError(err instanceof Error ? err.message : 'Sync pending — will retry');
       });
   }, []);
 
   /**
-   * Advances the active session using REAL wall-clock elapsed time (`Date.now() - lastUpdatedAt`).
-   * Safe to call on every 1s tick, visibilitychange/resume, focus, pageshow, mount, pause, and sync.
+   * Advances all active sessions using REAL wall-clock elapsed time (`Date.now() - lastUpdatedAt`).
+   * Safe to call on every 1s tick, visibilitychange/resume (offline/guest), post-sync pull, pause, and start.
    */
   const catchUpActiveTimer = useCallback(
-    (forceNowMs?: number): { didJump: boolean; reachedEnd: boolean; didRollOver: boolean } => {
+    (
+      forceNowMs?: number,
+      opts?: { skipPush?: boolean; suppressRhythmChime?: boolean }
+    ): { didJump: boolean; reachedEnd: boolean; didRollOver: boolean } => {
       if (previewBaseRef.current) {
         return { didJump: false, reachedEnd: false, didRollOver: false };
       }
 
       const currentSessions = sessionsRef.current;
-      const current = currentSessions.find((s) => s.status === 'active' && !isManualSession(s));
-      if (!current) {
+      const activeList = currentSessions.filter((s) => s.status === 'active' && !isManualSession(s));
+      if (activeList.length === 0) {
         return { didJump: false, reachedEnd: false, didRollOver: false };
       }
 
       const nowMs = forceNowMs ?? Date.now();
       const tz = settingsRef.current.timezoneLock;
-      const manualSec = isCustomSession(current)
-        ? 0
-        : getManualSecondsFor(currentSessions, current.dateKey, current.subject);
-
-      // Find the matching active interval (restore tracked ID after reload/WebView restart)
       const currentIntervals = intervalsRef.current;
-      let targetIv: TimerInterval | null = null;
-      if (activeIntervalIdRef.current) {
-        targetIv =
-          currentIntervals.find((iv) => iv.id === activeIntervalIdRef.current && iv.isActive) ??
-          null;
-      }
-      if (!targetIv) {
-        let bestStart = -1;
-        for (const iv of currentIntervals) {
-          if (
-            iv.isActive &&
-            iv.dateKey === current.dateKey &&
-            iv.subject === current.subject &&
-            iv.blockId === current.blockId
-          ) {
-            const st = Date.parse(iv.startAt) || 0;
-            if (st >= bestStart) {
-              bestStart = st;
-              targetIv = iv;
+
+      const updatedSessionsMap = new Map<string, StudySessionRecord>();
+      const updatedIntervalsMap = new Map<string, TimerInterval>();
+      let anyDidJump = false;
+      let anyReachedEnd = false;
+      let anyDidRollOver = false;
+      let chimeCompletionSubject: { subject: SubjectCode; plannedMinutes: number } | null = null;
+      let chimeRhythm: { subject: SubjectCode; kind: 'focus' | 'break' } | null = null;
+
+      for (const current of activeList) {
+        const manualSec = isCustomSession(current)
+          ? 0
+          : getManualSecondsFor(currentSessions, current.dateKey, current.subject);
+
+        // Find the matching active interval (restore tracked ID after reload/WebView restart)
+        let targetIv: TimerInterval | null = null;
+        if (activeIntervalIdRef.current) {
+          const candidate = currentIntervals.find(
+            (iv) => iv.id === activeIntervalIdRef.current && isMatchingActiveInterval(iv, current)
+          );
+          if (candidate) targetIv = candidate;
+        }
+        if (!targetIv) {
+          let bestStart = -1;
+          for (const iv of currentIntervals) {
+            if (isMatchingActiveInterval(iv, current) && !updatedIntervalsMap.has(iv.id)) {
+              const st = Date.parse(iv.startAt) || 0;
+              if (st >= bestStart) {
+                bestStart = st;
+                targetIv = iv;
+              }
             }
           }
+          if (targetIv && activeList.length === 1) {
+            activeIntervalIdRef.current = targetIv.id;
+          }
         }
-        if (targetIv) {
-          activeIntervalIdRef.current = targetIv.id;
+
+        const result = advanceActiveSession({
+          session: current,
+          interval: targetIv,
+          nowMs,
+          timezoneLock: tz,
+          manualSeconds: manualSec,
+        });
+        if (!result) continue;
+
+        const {
+          updatedSession,
+          updatedInterval,
+          creditedSeconds,
+          reachedEnd,
+          didRollOver,
+          prevTotalSeconds,
+          nextTotalSeconds,
+        } = result;
+
+        updatedSessionsMap.set(current.id, updatedSession);
+        if (updatedInterval) {
+          updatedIntervalsMap.set(updatedInterval.id, updatedInterval);
+        }
+
+        const didJump = creditedSeconds >= 5;
+        if (didJump) anyDidJump = true;
+        if (reachedEnd) anyReachedEnd = true;
+        if (didRollOver) anyDidRollOver = true;
+
+        if (didRollOver || reachedEnd) {
+          const closeMs = Date.parse(updatedSession.lastUpdatedAt) || nowMs;
+          for (const iv of currentIntervals) {
+            if (
+              isMatchingActiveInterval(iv, current) &&
+              (!updatedInterval || iv.id !== updatedInterval.id) &&
+              !updatedIntervalsMap.has(iv.id)
+            ) {
+              const closed: TimerInterval = {
+                ...iv,
+                isActive: false,
+                endAt: clampCloseEndAt(iv, closeMs),
+              };
+              updatedIntervalsMap.set(closed.id, closed);
+            }
+          }
+          if (targetIv && activeIntervalIdRef.current === targetIv.id) {
+            activeIntervalIdRef.current = null;
+          }
+        }
+
+        if (reachedEnd) {
+          chimeCompletionSubject = {
+            subject: current.subject,
+            plannedMinutes: current.plannedMinutes,
+          };
+        } else if (!didRollOver && !didJump && !opts?.suppressRhythmChime && creditedSeconds > 0) {
+          const prevPhase = getRhythmCycleState(prevTotalSeconds).kind;
+          const nextPhase = getRhythmCycleState(nextTotalSeconds).kind;
+          if (prevPhase !== nextPhase) {
+            chimeRhythm = { subject: current.subject, kind: nextPhase };
+          }
         }
       }
 
-      const result = advanceActiveSession({
-        session: current,
-        interval: targetIv,
-        nowMs,
-        timezoneLock: tz,
-        manualSeconds: manualSec,
-      });
-      if (!result) {
+      if (updatedSessionsMap.size === 0) {
         return { didJump: false, reachedEnd: false, didRollOver: false };
       }
 
-      const {
-        updatedSession,
-        updatedInterval,
-        creditedSeconds,
-        reachedEnd,
-        didRollOver,
-        prevTotalSeconds,
-        nextTotalSeconds,
-      } = result;
+      const nextList = currentSessions.map((s) => updatedSessionsMap.get(s.id) ?? s);
+      const nextIntervals =
+        updatedIntervalsMap.size > 0
+          ? currentIntervals.map((iv) => updatedIntervalsMap.get(iv.id) ?? iv)
+          : currentIntervals;
 
-      const didJump = creditedSeconds >= 2;
-      const closedOrphans: TimerInterval[] = [];
-      let nextIntervals = currentIntervals;
-      if (updatedInterval || didRollOver || reachedEnd) {
-        nextIntervals = currentIntervals.map((iv) => {
-          if (updatedInterval && iv.id === updatedInterval.id) {
-            return updatedInterval;
-          }
-          if ((didRollOver || reachedEnd) && iv.isActive) {
-            const closed: TimerInterval = { ...iv, isActive: false, endAt: updatedSession.lastUpdatedAt };
-            closedOrphans.push(closed);
-            return closed;
-          }
-          return iv;
-        });
-      }
-      if (reachedEnd || didRollOver) {
-        activeIntervalIdRef.current = null;
-      }
+      const anyPersistMark = Array.from(updatedSessionsMap.values()).some(
+        (s) => s.focusedSeconds % 10 === 0
+      );
+      const shouldPersist = anyReachedEnd || anyDidRollOver || anyDidJump || anyPersistMark;
 
       // Commit state and localStorage FIRST so audio/notification errors can never hang the timer
-      const nextList = currentSessions.map((s) => (s.id === current.id ? updatedSession : s));
-      const shouldPersist =
-        reachedEnd || didRollOver || didJump || updatedSession.focusedSeconds % 10 === 0;
       commitSessions(nextList, shouldPersist);
-      if (updatedInterval || closedOrphans.length > 0) {
+      if (updatedIntervalsMap.size > 0) {
         commitIntervals(nextIntervals, shouldPersist);
       }
 
-      // Push immediately on completion, rollover, background catch-up jump, or every 30s
+      const anyPushMark = Array.from(updatedSessionsMap.values()).some(
+        (s) => s.focusedSeconds % 30 === 0
+      );
       if (
+        !opts?.skipPush &&
         cloudUserRef.current &&
-        (reachedEnd || didRollOver || didJump || updatedSession.focusedSeconds % 30 === 0)
+        !retryHaltedRef.current &&
+        (anyReachedEnd || anyDidRollOver || anyDidJump || anyPushMark)
       ) {
         const uid = cloudUserRef.current.id;
-        trackPush(pushSession(uid, updatedSession));
-        if (updatedInterval) trackPush(pushInterval(uid, updatedInterval));
-        closedOrphans.forEach((iv) => trackPush(pushInterval(uid, iv)));
+        updatedSessionsMap.forEach((s) => trackPush(pushSession(uid, s)));
+        updatedIntervalsMap.forEach((iv) => trackPush(pushInterval(uid, iv)));
       }
 
-      // Chime & optional notification on completion or 50/10 rhythm transition
       const st = settingsRef.current;
-      if (reachedEnd) {
+      if (chimeCompletionSubject) {
         if (st.soundEnabled) playChime(st.chimeStyle, st.soundVolume);
         if (st.notificationsEnabled) {
           showBrowserNotification(
             st.language === 'bn' ? 'ব্লক সম্পন্ন হয়েছে!' : 'Subject Block Complete!',
-            `${st.language === 'bn' ? SUBJECTS[current.subject].nameBn : SUBJECTS[current.subject].nameEn} — ${current.plannedMinutes}m`
+            `${st.language === 'bn' ? SUBJECTS[chimeCompletionSubject.subject].nameBn : SUBJECTS[chimeCompletionSubject.subject].nameEn} — ${chimeCompletionSubject.plannedMinutes}m`
           );
         }
-      } else if (!didRollOver && creditedSeconds > 0) {
-        const prevPhase = getRhythmCycleState(prevTotalSeconds).kind;
-        const nextPhase = getRhythmCycleState(nextTotalSeconds).kind;
-        if (prevPhase !== nextPhase) {
-          if (st.soundEnabled) playChime(st.chimeStyle, st.soundVolume);
-          if (st.notificationsEnabled) {
-            showBrowserNotification(
-              nextPhase === 'break'
-                ? st.language === 'bn'
-                  ? '১০ মিনিট বিরতি (৫০/১০)'
-                  : '10-Minute Break (50/10)'
-                : st.language === 'bn'
-                  ? 'আবার ফোকাস শুরু'
-                  : 'Back to Focus',
-              SUBJECTS[current.subject].nameEn
-            );
-          }
+      } else if (chimeRhythm) {
+        if (st.soundEnabled) playChime(st.chimeStyle, st.soundVolume);
+        if (st.notificationsEnabled) {
+          showBrowserNotification(
+            chimeRhythm.kind === 'break'
+              ? st.language === 'bn'
+                ? '১০ মিনিট বিরতি (৫০/১০)'
+                : '10-Minute Break (50/10)'
+              : st.language === 'bn'
+                ? 'আবার ফোকাস শুরু'
+                : 'Back to Focus',
+            SUBJECTS[chimeRhythm.subject].nameEn
+          );
         }
       }
 
-      return { didJump, reachedEnd, didRollOver };
+      return { didJump: anyDidJump, reachedEnd: anyReachedEnd, didRollOver: anyDidRollOver };
     },
     [commitSessions, commitIntervals, trackPush]
   );
 
-  // Immediately catch up on mount (after phone lock / background kill) and every 1s
+  // Immediately catch up on mount (when offline/guest) and every 1s
   useEffect(() => {
     if (previewBase) return;
-    catchUpActiveTimer();
+    if (!cloudUserRef.current || !navigator.onLine) {
+      catchUpActiveTimer(undefined, { suppressRhythmChime: true });
+    }
     const id = window.setInterval(() => {
       catchUpActiveTimer();
     }, 1000);
     return () => window.clearInterval(id);
   }, [previewBase, catchUpActiveTimer]);
 
-  // Appwrite full sync with serialization, follow-up queue, sign-out/reset guard, and live re-merge
+  // Appwrite full sync: PULL FIRST before wall-clock catch-up so stale waking devices never resurrect paused timers
   const runFullSync = useCallback(
     async (user: CloudUser) => {
       if (syncInFlightRef.current) {
         syncQueuedRef.current = true;
         return;
       }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        pendingSyncRef.current = true;
+        return;
+      }
       syncInFlightRef.current = true;
       lastSyncAttemptRef.current = Date.now();
       const gen = ++syncGenRef.current;
+      const startDirtyGen = dirtyGenRef.current;
       setCloudSyncState('syncing');
       setCloudError(null);
+      let hadError = false;
       try {
-        // Credit any real wall-clock background elapsed time BEFORE uploading
-        catchUpActiveTimer();
-
         const localBackup: BackupPayload = {
           schemaVersion: 1,
           exportedAt: new Date().toISOString(),
@@ -767,19 +845,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dataAdapter.saveExamOffsets(finalOffsets);
         examOffsetsRef.current = finalOffsets;
         setExamOffsets(finalOffsets);
-        pendingSyncRef.current = false;
-        setCloudLastSyncedAt(merged.syncedAt);
-        setCloudSyncState('synced');
+
+        // Reset retry backoff cleanly only if no new mutations/errors arrived mid-sync
+        retryCountRef.current = 0;
+        retryHaltedRef.current = false;
+        nextRetryAtRef.current = 0;
+        if (dirtyGenRef.current === startDirtyGen) {
+          pendingSyncRef.current = false;
+          setCloudLastSyncedAt(merged.syncedAt);
+          setCloudSyncState('synced');
+        } else {
+          pendingSyncRef.current = true;
+          setCloudLastSyncedAt(merged.syncedAt);
+          setCloudSyncState('synced');
+        }
+
+        // NOW catch up any session that is genuinely still active after reconciling remote pause state
+        catchUpActiveTimer(undefined, { suppressRhythmChime: true });
       } catch (err) {
-        pendingSyncRef.current = true;
+        hadError = true;
         if (syncGenRef.current === gen && cloudUserRef.current?.id === user.id) {
+          pendingSyncRef.current = true;
+          if (err instanceof AppwriteException && (err.code === 401 || err.code === 403)) {
+            retryHaltedRef.current = true;
+          } else {
+            const backoffSec = Math.min(300, 15 * Math.pow(2, retryCountRef.current));
+            retryCountRef.current += 1;
+            nextRetryAtRef.current = Date.now() + backoffSec * 1000;
+          }
           setCloudSyncState('error');
           setCloudError(err instanceof Error ? err.message : 'Cloud sync failed');
         }
       } finally {
         syncInFlightRef.current = false;
-        if (syncQueuedRef.current && cloudUserRef.current) {
-          syncQueuedRef.current = false;
+        const shouldFollowUp = syncQueuedRef.current;
+        syncQueuedRef.current = false;
+        // Never auto-recurse immediately after an error (wait for exponential backoff timer)
+        if (shouldFollowUp && !hadError && cloudUserRef.current && !retryHaltedRef.current) {
           runFullSync(cloudUserRef.current);
         }
       }
@@ -787,38 +889,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitSessions, commitIntervals, catchUpActiveTimer]
   );
 
-  // Silent session restore guarded by hint flag (zero guest 401 noise)
+  // Silent session restore guarded by authGenRef (never overwrites manual signIn/signOut)
   useEffect(() => {
     let active = true;
+    const myAuthGen = authGenRef.current;
     getCurrentCloudUser().then((user) => {
-      if (!active || !user) return;
+      if (!active || authGenRef.current !== myAuthGen) return;
+      if (!user) {
+        // Offline or logged out: still catch up any locally active timer immediately
+        catchUpActiveTimer(undefined, { skipPush: true, suppressRhythmChime: true });
+        return;
+      }
+      cloudUserRef.current = user;
       setCloudUser(user);
       runFullSync(user);
     });
     return () => {
       active = false;
     };
-  }, [runFullSync]);
+  }, [runFullSync, catchUpActiveTimer]);
 
-  // Auto-sync on reconnect, app resume (screen unlock / tab switch / pageshow), focus, and periodic interval
+  // Auto-sync on reconnect, app resume, focus, and periodic interval with exponential backoff
   useEffect(() => {
     const syncIfEligible = (force = false) => {
       const user = cloudUserRef.current;
       if (!user) return;
-      const elapsed = Date.now() - lastSyncAttemptRef.current;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (retryHaltedRef.current && !force) return;
+      const now = Date.now();
+      const elapsed = now - lastSyncAttemptRef.current;
+      // Minimum 3s dedup cooldown across back-to-back visibilitychange/focus/pageshow
+      if (!force && elapsed < 3_000) return;
       if (!force && !pendingSyncRef.current && elapsed < 10_000) return;
+      if (!force && pendingSyncRef.current && now < nextRetryAtRef.current) return;
       runFullSync(user);
     };
 
-    const onOnline = () => syncIfEligible(true);
+    const onOnline = () => {
+      retryHaltedRef.current = false;
+      nextRetryAtRef.current = 0;
+      syncIfEligible(true);
+    };
     const onResume = () => {
-      catchUpActiveTimer();
-      syncIfEligible(false);
+      if (cloudUserRef.current && navigator.onLine && !retryHaltedRef.current) {
+        syncIfEligible(false);
+      } else {
+        catchUpActiveTimer(undefined, { skipPush: true, suppressRhythmChime: true });
+      }
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        catchUpActiveTimer();
-        syncIfEligible(pendingSyncRef.current);
+        if (cloudUserRef.current && navigator.onLine && !retryHaltedRef.current) {
+          syncIfEligible(false);
+        } else {
+          catchUpActiveTimer(undefined, { skipPush: true, suppressRhythmChime: true });
+        }
       }
     };
 
@@ -827,13 +952,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('pageshow', onResume);
     document.addEventListener('visibilitychange', onVisibility);
 
-    // Periodic background sync: every 15s (retries pending failures immediately or syncs every 60s)
+    // Periodic check every 15s (respects exponential backoff on errors, normal sync every 60s)
     const retryTimer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       const user = cloudUserRef.current;
-      if (!user) return;
-      const elapsed = Date.now() - lastSyncAttemptRef.current;
-      if (pendingSyncRef.current || elapsed >= 60_000) {
+      if (!user || retryHaltedRef.current) return;
+      const now = Date.now();
+      const elapsed = now - lastSyncAttemptRef.current;
+      if (pendingSyncRef.current) {
+        if (now >= nextRetryAtRef.current) runFullSync(user);
+      } else if (elapsed >= 60_000) {
         runFullSync(user);
       }
     }, 15_000);
@@ -849,7 +978,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signIn = useCallback(
     async (email: string, password: string) => {
+      authGenRef.current += 1;
+      retryHaltedRef.current = false;
+      retryCountRef.current = 0;
+      nextRetryAtRef.current = 0;
       const user = await signInWithEmail(email, password);
+      cloudUserRef.current = user;
       setCloudUser(user);
       await runFullSync(user);
     },
@@ -858,7 +992,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signUp = useCallback(
     async (name: string, email: string, password: string) => {
+      authGenRef.current += 1;
+      retryHaltedRef.current = false;
+      retryCountRef.current = 0;
+      nextRetryAtRef.current = 0;
       const user = await signUpWithEmail(name, email, password);
+      cloudUserRef.current = user;
       setCloudUser(user);
       await runFullSync(user);
     },
@@ -866,9 +1005,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const signOut = useCallback(async () => {
+    authGenRef.current += 1;
     syncGenRef.current += 1;
     syncQueuedRef.current = false;
     pendingSyncRef.current = false;
+    retryHaltedRef.current = false;
+    retryCountRef.current = 0;
+    nextRetryAtRef.current = 0;
     cloudUserRef.current = null;
     await signOutCloudUser();
     setCloudUser(null);
@@ -879,6 +1022,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncNow = useCallback(async () => {
     if (!cloudUserRef.current) return;
+    retryHaltedRef.current = false;
+    retryCountRef.current = 0;
+    nextRetryAtRef.current = 0;
     await runFullSync(cloudUserRef.current);
   }, [runFullSync]);
 
@@ -911,6 +1057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (block: SubjectBlock) => {
       if (previewBase) return; // Don't write fake sessions while previewing dates
       if (block.kind !== 'study') return;
+      if (block.dateKey !== snapshotRef.current.dateKey) return;
 
       catchUpActiveTimer();
       const currentSessions = sessionsRef.current;
@@ -1041,8 +1188,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!unlockedSubjects.includes(entry.subject)) return false;
 
       const matchedFixed = blocks.find((b) => b.subject === entry.subject);
-      const safeMinutes = Number.isFinite(entry.minutes) ? Math.round(entry.minutes) : 0;
-      const clampedMinutes = Math.max(1, Math.min(720, safeMinutes));
+      if (!Number.isFinite(entry.minutes)) return false;
+      const rounded = Math.round(entry.minutes);
+      if (rounded < 1 || rounded > 720) return false;
+      const clampedMinutes = rounded;
       const nowIso = new Date().toISOString();
       const customId = makeId('custom') as `custom_${string}`;
       const persistedBlockId =
@@ -1131,20 +1280,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? currentSessions.find((s) => matchesBlock(s, block)) ?? null
         : currentSessions.find((s) => s.status === 'active' && !isManualSession(s)) ?? null;
       if (!target || target.status !== 'active') return;
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
       const updated: StudySessionRecord = {
         ...target,
         status: 'paused',
-        lastUpdatedAt: nowIso,
+        lastUpdatedAt: new Date(Math.max(nowMs, Date.parse(target.lastUpdatedAt) || nowMs)).toISOString(),
       };
       const next = currentSessions.map((s) => (s.id === target.id ? updated : s));
       commitSessions(next, true);
 
-      activeIntervalIdRef.current = null;
       const closedIvs: TimerInterval[] = [];
       const nextIntervals = intervalsRef.current.map((iv) => {
-        if (!iv.isActive) return iv;
-        const closed: TimerInterval = { ...iv, isActive: false, endAt: nowIso };
+        if (!isMatchingActiveInterval(iv, target)) return iv;
+        if (activeIntervalIdRef.current === iv.id) activeIntervalIdRef.current = null;
+        const closed: TimerInterval = {
+          ...iv,
+          isActive: false,
+          endAt: clampCloseEndAt(iv, Date.parse(updated.lastUpdatedAt) || nowMs),
+        };
         closedIvs.push(closed);
         return closed;
       });
@@ -1171,7 +1324,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const mins = Math.round(entry.minutes);
       if (mins < 1 || mins > 600) return;
 
-      const nowIso = new Date().toISOString();
+      catchUpActiveTimer();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
       const record: StudySessionRecord = {
         id: makeId('manual'),
         dateKey: entry.dateKey,
@@ -1190,9 +1345,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       let nextList = [record, ...sessionsRef.current];
       const closedIvs: TimerInterval[] = [];
-      let completedFixed: StudySessionRecord | null = null;
+      const completedFixedList: StudySessionRecord[] = [];
 
-      // Auto-complete active fixed session if combined manual + live seconds now meet its target
+      // Auto-complete active fixed session(s) if combined manual + live seconds now meet target
       const manualTotal = getManualSecondsFor(nextList, entry.dateKey, entry.subject);
       nextList = nextList.map((s) => {
         if (
@@ -1204,24 +1359,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           s.plannedMinutes * 60 > 0 &&
           s.focusedSeconds + manualTotal >= s.plannedMinutes * 60
         ) {
-          completedFixed = {
+          const done: StudySessionRecord = {
             ...s,
             completed: true,
             status: 'completed',
             lastUpdatedAt: nowIso,
           };
-          return completedFixed;
+          completedFixedList.push(done);
+          return done;
         }
         return s;
       });
 
       commitSessions(nextList, true);
 
-      if (completedFixed) {
-        activeIntervalIdRef.current = null;
+      if (completedFixedList.length > 0) {
         const nextIntervals = intervalsRef.current.map((iv) => {
-          if (!iv.isActive) return iv;
-          const closed: TimerInterval = { ...iv, isActive: false, endAt: nowIso };
+          const owner = completedFixedList.find((s) => isMatchingActiveInterval(iv, s));
+          if (!owner) return iv;
+          if (activeIntervalIdRef.current === iv.id) activeIntervalIdRef.current = null;
+          const closed: TimerInterval = {
+            ...iv,
+            isActive: false,
+            endAt: clampCloseEndAt(iv, nowMs),
+          };
           closedIvs.push(closed);
           return closed;
         });
@@ -1231,20 +1392,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cloudUserRef.current) {
         const uid = cloudUserRef.current.id;
         trackPush(pushSession(uid, record));
-        if (completedFixed) trackPush(pushSession(uid, completedFixed));
+        completedFixedList.forEach((s) => trackPush(pushSession(uid, s)));
         closedIvs.forEach((iv) => trackPush(pushInterval(uid, iv)));
       }
     },
-    [commitSessions, commitIntervals, trackPush]
+    [commitSessions, commitIntervals, catchUpActiveTimer, trackPush]
   );
 
   const setExamDayOffset = useCallback(
     (dateKey: string, startMinutes: number, durationMinutes: number) => {
+      if (previewBase) return;
       if (!isValidDateKey(dateKey) || !Number.isFinite(durationMinutes)) return;
-      const nowIso = new Date().toISOString();
+      const clampedDuration = Math.max(240, Math.min(300, Math.round(durationMinutes)));
+      const clampedStart = Number.isFinite(startMinutes)
+        ? Math.max(0, Math.min(1439, Math.round(startMinutes)))
+        : 900;
+
+      catchUpActiveTimer();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
       const offset = {
-        recoveryStartMinutes: Number.isFinite(startMinutes) ? startMinutes : 900,
-        recoveryDurationMinutes: durationMinutes,
+        recoveryStartMinutes: clampedStart,
+        recoveryDurationMinutes: clampedDuration,
         updatedAt: nowIso,
       };
       const next: ExamOffsetMap = {
@@ -1255,49 +1424,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setExamOffsets(next);
       dataAdapter.saveExamOffsets(next);
 
-      // Reconcile matching recovery session's plannedMinutes/completed state cleanly (never truncating focusedSeconds)
+      // Reconcile matching recovery session(s) cleanly (never truncating focusedSeconds)
       const currentSessions = sessionsRef.current;
-      const manualSecBySubj = (subject: SubjectCode) =>
-        getManualSecondsFor(currentSessions, dateKey, subject);
-      let touched: StudySessionRecord | null = null;
-      const updatedSessions = currentSessions.map((s) => {
+      const touchedList: StudySessionRecord[] = [];
+      const newlyCompletedRecovery: StudySessionRecord[] = [];
+      let updatedSessions = currentSessions.map((s) => {
         if (s.dateKey !== dateKey || s.blockId !== 'recovery' || isManualSession(s) || isCustomSession(s)) {
           return s;
         }
-        const totalSec = s.focusedSeconds + manualSecBySubj(s.subject);
-        const nowDone = totalSec >= durationMinutes * 60;
+        const totalSec = s.focusedSeconds + getManualSecondsFor(currentSessions, dateKey, s.subject);
+        const nowDone = totalSec >= clampedDuration * 60;
         const nextStatus: StudySessionRecord['status'] = nowDone
           ? 'completed'
           : s.status === 'completed'
             ? 'paused'
             : s.status;
-        touched = {
+        const updated: StudySessionRecord = {
           ...s,
-          plannedMinutes: durationMinutes,
+          plannedMinutes: clampedDuration,
           completed: nowDone,
           status: nextStatus,
           lastUpdatedAt: nowIso,
         };
-        return touched;
+        touchedList.push(updated);
+        if (nowDone && s.status !== 'completed') {
+          newlyCompletedRecovery.push(updated);
+        }
+        return updated;
       });
-      if (touched) {
+
+      // If expanding re-locked a recovery subject, pause any active custom timer for that subject
+      const relockedSubjects = new Set(
+        touchedList.filter((s) => !s.completed).map((s) => s.subject)
+      );
+      const pausedCustomList: StudySessionRecord[] = [];
+      if (relockedSubjects.size > 0) {
+        updatedSessions = updatedSessions.map((s) => {
+          if (
+            s.dateKey === dateKey &&
+            isCustomSession(s) &&
+            s.status === 'active' &&
+            relockedSubjects.has(s.subject)
+          ) {
+            const paused: StudySessionRecord = { ...s, status: 'paused', lastUpdatedAt: nowIso };
+            pausedCustomList.push(paused);
+            return paused;
+          }
+          return s;
+        });
+      }
+
+      const closedIvs: TimerInterval[] = [];
+      if (touchedList.length > 0 || pausedCustomList.length > 0) {
         commitSessions(updatedSessions, true);
-        if ((touched as StudySessionRecord).status === 'completed' && activeIntervalIdRef.current) {
-          const nextIntervals = intervalsRef.current.map((iv) =>
-            iv.id === activeIntervalIdRef.current ? { ...iv, isActive: false, endAt: nowIso } : iv
-          );
-          activeIntervalIdRef.current = null;
-          commitIntervals(nextIntervals, true);
+        const sessionsToCloseIvs = [...newlyCompletedRecovery, ...pausedCustomList];
+        if (sessionsToCloseIvs.length > 0) {
+          const nextIntervals = intervalsRef.current.map((iv) => {
+            const owner = sessionsToCloseIvs.find((s) => isMatchingActiveInterval(iv, s));
+            if (!owner) return iv;
+            if (activeIntervalIdRef.current === iv.id) activeIntervalIdRef.current = null;
+            const closed: TimerInterval = {
+              ...iv,
+              isActive: false,
+              endAt: clampCloseEndAt(iv, nowMs),
+            };
+            closedIvs.push(closed);
+            return closed;
+          });
+          if (closedIvs.length > 0) commitIntervals(nextIntervals, true);
         }
       }
 
       if (cloudUserRef.current) {
         const uid = cloudUserRef.current.id;
         trackPush(pushExamOffset(uid, dateKey, offset));
-        if (touched) trackPush(pushSession(uid, touched));
+        touchedList.forEach((s) => trackPush(pushSession(uid, s)));
+        pausedCustomList.forEach((s) => trackPush(pushSession(uid, s)));
+        closedIvs.forEach((iv) => trackPush(pushInterval(uid, iv)));
       }
     },
-    [commitSessions, commitIntervals, trackPush]
+    [previewBase, commitSessions, commitIntervals, catchUpActiveTimer, trackPush]
   );
 
   const setPreviewDateTime = useCallback((epochMs: number) => {
@@ -1312,6 +1518,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const importData = useCallback((payload: BackupPayload) => {
     dataAdapter.importBackup(payload);
+    activeIntervalIdRef.current = null;
+    dirtyGenRef.current += 1;
+    pendingSyncRef.current = true;
     const nextSettings = dataAdapter.getSettings();
     const { list: nextSessions } = reconcileOrphanedSessions(dataAdapter.getSessions());
     const { list: nextIntervals } = reconcileOrphanedIntervals(dataAdapter.getIntervals());
@@ -1322,13 +1531,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     commitSessions(nextSessions, true);
     commitIntervals(nextIntervals, true);
     setExamOffsets(nextOffsets);
-  }, [commitSessions, commitIntervals]);
+    if (cloudUserRef.current && navigator.onLine) {
+      runFullSync(cloudUserRef.current);
+    }
+  }, [commitSessions, commitIntervals, runFullSync]);
 
   const resetAllData = useCallback(() => {
+    // Disconnect cloud sync on local wipe so cloud rows do not resurrect 15s later
+    authGenRef.current += 1;
     syncGenRef.current += 1;
     syncQueuedRef.current = false;
     pendingSyncRef.current = false;
+    retryHaltedRef.current = false;
+    retryCountRef.current = 0;
+    nextRetryAtRef.current = 0;
     activeIntervalIdRef.current = null;
+    if (cloudUserRef.current) {
+      cloudUserRef.current = null;
+      signOutCloudUser().catch(() => {});
+      setCloudUser(null);
+      setCloudSyncState('local');
+      setCloudLastSyncedAt(null);
+      setCloudError(null);
+    }
     dataAdapter.clearAll();
     const nextSettings = dataAdapter.getSettings();
     settingsRef.current = nextSettings;

@@ -7,6 +7,13 @@ import type {
 } from '../../types';
 import { DEFAULT_SETTINGS } from './appwriteConfig';
 import type { DataAdapter } from './DataAdapter';
+import {
+  isPlainObject,
+  sanitizeExamOffsets,
+  sanitizeInterval,
+  sanitizeSession,
+  sanitizeSettings,
+} from './syncUtils';
 
 const SCHEMA_VERSION = 1;
 const PREFIX = 'pstu_routine_v1_';
@@ -18,58 +25,12 @@ const KEYS = {
   examOffsets: `${PREFIX}exam_offsets`,
 } as const;
 
-const VALID_SUBJECTS = new Set(['CHE', 'EEE', 'PHY', 'MAT', 'CIT', 'RECALL', 'EXAM', 'LAB']);
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isValidSession(item: unknown): item is StudySessionRecord {
-  if (!isPlainObject(item)) return false;
-  return (
-    typeof item.id === 'string' &&
-    item.id.length > 0 &&
-    typeof item.dateKey === 'string' &&
-    typeof item.blockId === 'string' &&
-    typeof item.subject === 'string' &&
-    VALID_SUBJECTS.has(item.subject) &&
-    Number.isFinite(item.plannedMinutes) &&
-    Number.isFinite(item.focusedSeconds) &&
-    typeof item.checkedInAt === 'string' &&
-    typeof item.lastUpdatedAt === 'string'
-  );
-}
-
-function isValidInterval(item: unknown): item is TimerInterval {
-  if (!isPlainObject(item)) return false;
-  return (
-    typeof item.id === 'string' &&
-    item.id.length > 0 &&
-    typeof item.dateKey === 'string' &&
-    typeof item.blockId === 'string' &&
-    typeof item.subject === 'string' &&
-    VALID_SUBJECTS.has(item.subject) &&
-    typeof item.startAt === 'string' &&
-    typeof item.endAt === 'string' &&
-    Number.isFinite(item.durationSeconds)
-  );
-}
-
-function sanitizeExamOffsets(raw: unknown): ExamOffsetMap {
-  if (!isPlainObject(raw)) return {};
-  const out: ExamOffsetMap = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !isPlainObject(v)) continue;
-    const start = Number(v.recoveryStartMinutes);
-    const dur = Number(v.recoveryDurationMinutes);
-    if (!Number.isFinite(start) || !Number.isFinite(dur)) continue;
-    out[k] = {
-      recoveryStartMinutes: start,
-      recoveryDurationMinutes: dur,
-      ...(typeof v.updatedAt === 'string' ? { updatedAt: v.updatedAt } : {}),
-    };
+function safeGetItem(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
   }
-  return out;
 }
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -87,8 +48,16 @@ function safeWrite<T>(key: string, value: T): boolean {
     window.localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch {
-    // Handle storage quota / private mode gracefully
     return false;
+  }
+}
+
+function restoreKey(key: string, value: string | null): void {
+  try {
+    if (value !== null) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // ignore individual rollback failures
   }
 }
 
@@ -97,62 +66,22 @@ export class LocalStorageAdapter implements DataAdapter {
 
   getSettings(): AppSettings {
     const stored = safeRead<unknown>(KEYS.settings, {});
-    if (!isPlainObject(stored)) return { ...DEFAULT_SETTINGS };
-    const clean: Partial<AppSettings> = {};
-    if (stored.language === 'en' || stored.language === 'bn') clean.language = stored.language;
-    if (stored.numerals === 'latn' || stored.numerals === 'beng') clean.numerals = stored.numerals;
-    if (stored.theme === 'dark' || stored.theme === 'light') clean.theme = stored.theme;
-    if (stored.timezoneLock === 'Asia/Dhaka' || stored.timezoneLock === 'local') {
-      clean.timezoneLock = stored.timezoneLock;
-    }
-    if (typeof stored.soundEnabled === 'boolean') clean.soundEnabled = stored.soundEnabled;
-    if (stored.chimeStyle === 'bell' || stored.chimeStyle === 'wood' || stored.chimeStyle === 'soft') {
-      clean.chimeStyle = stored.chimeStyle;
-    }
-    if (typeof stored.soundVolume === 'number' && Number.isFinite(stored.soundVolume)) {
-      clean.soundVolume = Math.max(0.05, Math.min(1, stored.soundVolume));
-    }
-    if (typeof stored.notificationsEnabled === 'boolean') {
-      clean.notificationsEnabled = stored.notificationsEnabled;
-    }
-    if (
-      typeof stored.examRecoveryDurationMinutes === 'number' &&
-      Number.isFinite(stored.examRecoveryDurationMinutes)
-    ) {
-      clean.examRecoveryDurationMinutes = stored.examRecoveryDurationMinutes;
-    }
-    if (
-      typeof stored.examRecoveryStartMinutes === 'number' &&
-      Number.isFinite(stored.examRecoveryStartMinutes)
-    ) {
-      clean.examRecoveryStartMinutes = stored.examRecoveryStartMinutes;
-    }
-    if (typeof stored.autoCheckIn === 'boolean') clean.autoCheckIn = stored.autoCheckIn;
-    if (typeof stored.wakeLockEnabled === 'boolean') clean.wakeLockEnabled = stored.wakeLockEnabled;
-    if (typeof stored.updatedAt === 'string') clean.updatedAt = stored.updatedAt;
-    return { ...DEFAULT_SETTINGS, ...clean };
+    return sanitizeSettings(stored, DEFAULT_SETTINGS);
   }
 
   saveSettings(settings: AppSettings): void {
-    safeWrite(KEYS.settings, settings);
+    safeWrite(KEYS.settings, sanitizeSettings(settings, DEFAULT_SETTINGS));
   }
 
   getSessions(): StudySessionRecord[] {
     const list = safeRead<unknown>(KEYS.sessions, []);
     if (!Array.isArray(list)) return [];
-    return list.filter(isValidSession).map((s) => ({
-      ...s,
-      missedSeconds: Number.isFinite(s.missedSeconds) ? Math.max(0, s.missedSeconds) : 0,
-      cyclesCompleted: Number.isFinite(s.cyclesCompleted) ? Math.max(0, s.cyclesCompleted) : 0,
-      focusedSeconds: Math.max(0, s.focusedSeconds),
-      plannedMinutes: Math.max(0, s.plannedMinutes),
-      completed: Boolean(s.completed),
-      status: s.status === 'active' || s.status === 'paused' || s.status === 'completed'
-        ? s.status
-        : s.completed
-          ? 'completed'
-          : 'paused',
-    }));
+    const out: StudySessionRecord[] = [];
+    for (const item of list) {
+      const clean = sanitizeSession(item);
+      if (clean) out.push(clean);
+    }
+    return out;
   }
 
   saveSessions(sessions: StudySessionRecord[]): void {
@@ -160,12 +89,14 @@ export class LocalStorageAdapter implements DataAdapter {
   }
 
   upsertSession(session: StudySessionRecord): void {
+    const clean = sanitizeSession(session);
+    if (!clean) return;
     const list = this.getSessions();
-    const idx = list.findIndex((s) => s.id === session.id);
+    const idx = list.findIndex((s) => s.id === clean.id);
     if (idx >= 0) {
-      list[idx] = session;
+      list[idx] = clean;
     } else {
-      list.unshift(session);
+      list.unshift(clean);
     }
     this.saveSessions(list);
   }
@@ -173,11 +104,12 @@ export class LocalStorageAdapter implements DataAdapter {
   getIntervals(): TimerInterval[] {
     const list = safeRead<unknown>(KEYS.intervals, []);
     if (!Array.isArray(list)) return [];
-    return list.filter(isValidInterval).map((iv) => ({
-      ...iv,
-      durationSeconds: Math.max(0, iv.durationSeconds),
-      isActive: Boolean(iv.isActive),
-    }));
+    const out: TimerInterval[] = [];
+    for (const item of list) {
+      const clean = sanitizeInterval(item);
+      if (clean) out.push(clean);
+    }
+    return out;
   }
 
   saveIntervals(intervals: TimerInterval[]): void {
@@ -185,12 +117,11 @@ export class LocalStorageAdapter implements DataAdapter {
   }
 
   getExamOffsets(): ExamOffsetMap {
-    const raw = safeRead<unknown>(KEYS.examOffsets, {});
-    return sanitizeExamOffsets(raw);
+    return sanitizeExamOffsets(safeRead<unknown>(KEYS.examOffsets, {}));
   }
 
   saveExamOffsets(map: ExamOffsetMap): void {
-    safeWrite(KEYS.examOffsets, map);
+    safeWrite(KEYS.examOffsets, sanitizeExamOffsets(map));
   }
 
   exportBackup(): BackupPayload {
@@ -211,20 +142,26 @@ export class LocalStorageAdapter implements DataAdapter {
     if (payload.schemaVersion !== undefined && payload.schemaVersion !== SCHEMA_VERSION) {
       throw new Error(`Unsupported backup schema version: ${String(payload.schemaVersion)}`);
     }
+    if (payload.sessions !== undefined && !Array.isArray(payload.sessions)) {
+      throw new Error('Invalid backup: sessions must be an array');
+    }
+    if (payload.intervals !== undefined && !Array.isArray(payload.intervals)) {
+      throw new Error('Invalid backup: intervals must be an array');
+    }
 
-    const prevSettings = window.localStorage.getItem(KEYS.settings);
-    const prevSessions = window.localStorage.getItem(KEYS.sessions);
-    const prevIntervals = window.localStorage.getItem(KEYS.intervals);
-    const prevOffsets = window.localStorage.getItem(KEYS.examOffsets);
+    const prevSettings = safeGetItem(KEYS.settings);
+    const prevSessions = safeGetItem(KEYS.sessions);
+    const prevIntervals = safeGetItem(KEYS.intervals);
+    const prevOffsets = safeGetItem(KEYS.examOffsets);
 
     const nextSettings = isPlainObject(payload.settings)
-      ? { ...DEFAULT_SETTINGS, ...payload.settings }
+      ? sanitizeSettings(payload.settings, DEFAULT_SETTINGS)
       : this.getSettings();
-    const nextSessions = Array.isArray(payload.sessions)
-      ? payload.sessions.filter(isValidSession)
+    const nextSessions: StudySessionRecord[] = Array.isArray(payload.sessions)
+      ? payload.sessions.map(sanitizeSession).filter((s): s is StudySessionRecord => s !== null)
       : this.getSessions();
-    const nextIntervals = Array.isArray(payload.intervals)
-      ? payload.intervals.filter(isValidInterval)
+    const nextIntervals: TimerInterval[] = Array.isArray(payload.intervals)
+      ? payload.intervals.map(sanitizeInterval).filter((iv): iv is TimerInterval => iv !== null)
       : this.getIntervals();
     const nextOffsets = isPlainObject(payload.examOffsets)
       ? sanitizeExamOffsets(payload.examOffsets)
@@ -237,19 +174,17 @@ export class LocalStorageAdapter implements DataAdapter {
       safeWrite(KEYS.examOffsets, nextOffsets);
 
     if (!ok) {
-      // Roll back to previous values on quota/storage failure
+      // Clear keys first to free quota, then restore each independently
       try {
-        if (prevSettings !== null) window.localStorage.setItem(KEYS.settings, prevSettings);
-        else window.localStorage.removeItem(KEYS.settings);
-        if (prevSessions !== null) window.localStorage.setItem(KEYS.sessions, prevSessions);
-        else window.localStorage.removeItem(KEYS.sessions);
-        if (prevIntervals !== null) window.localStorage.setItem(KEYS.intervals, prevIntervals);
-        else window.localStorage.removeItem(KEYS.intervals);
-        if (prevOffsets !== null) window.localStorage.setItem(KEYS.examOffsets, prevOffsets);
-        else window.localStorage.removeItem(KEYS.examOffsets);
+        window.localStorage.removeItem(KEYS.intervals);
+        window.localStorage.removeItem(KEYS.sessions);
       } catch {
-        // ignore rollback failure
+        // ignore
       }
+      restoreKey(KEYS.settings, prevSettings);
+      restoreKey(KEYS.examOffsets, prevOffsets);
+      restoreKey(KEYS.sessions, prevSessions);
+      restoreKey(KEYS.intervals, prevIntervals);
       throw new Error('Failed to write backup to local storage');
     }
   }

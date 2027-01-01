@@ -8,6 +8,8 @@ describe('appUpdate version checks', () => {
     expect(compareSemver('v2.0.0', '1.2.0')).toBe(1);
     expect(compareSemver('1.2.0-beta.1', '1.2.0')).toBe(-1);
     expect(compareSemver('1.2.0-beta.2', '1.2.0-beta.1')).toBe(1);
+    expect(compareSemver('1.2.0-beta-2', '1.2.0-beta-1')).toBe(1);
+    expect(compareSemver('1.2.0-rc.1+build.2', '1.2.0-rc.1+build.9')).toBe(0);
     expect(compareSemver('1.2.0', '1.2.0')).toBe(0);
     expect(compareSemver('1.1.9', '1.2.0')).toBe(-1);
   });

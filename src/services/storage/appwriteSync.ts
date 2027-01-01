@@ -1,4 +1,4 @@
-import { ID, Query, type Models } from 'appwrite';
+import { AppwriteException, ID, Query, type Models } from 'appwrite';
 import type {
   AppSettings,
   BackupPayload,
@@ -7,9 +7,23 @@ import type {
   StudySessionRecord,
   TimerInterval,
 } from '../../types';
+import { getAppwriteAccount, getAppwriteTablesDB } from './appwriteClient';
+import { APPWRITE_CONFIG } from './appwriteConfig';
+import {
+  immutableSessionPermissions,
+  isIsoDateKey,
+  isParseableIso,
+  makeAppwriteRowId,
+  mergeIntervals,
+  mergeSessions,
+  ownerPermissions,
+  sanitizeInterval,
+  sanitizeSession,
+  sanitizeSettings,
+} from './syncUtils';
 
 // Maps pure dynamic block IDs to the existing Appwrite TablesDB enum values
-// so zero destructive schema migration is needed.
+// consistently so legacy rows never loop in dirtySessions.
 const TO_REMOTE_BLOCK_ID: Record<BlockId, string> = {
   primary: 'morning',
   secondary: 'midday',
@@ -19,28 +33,9 @@ const TO_REMOTE_BLOCK_ID: Record<BlockId, string> = {
   morning: 'morning',
   midday: 'midday',
   afternoon: 'afternoon',
-  evening: 'evening',
-  recall: 'recall',
+  evening: 'afternoon',
+  recall: 'morning',
 };
-
-const FROM_REMOTE_BLOCK_ID: Record<string, BlockId> = {
-  morning: 'primary',
-  midday: 'secondary',
-  afternoon: 'tertiary',
-  recovery: 'recovery',
-  exam: 'exam',
-  evening: 'tertiary',
-  recall: 'primary',
-};
-import { getAppwriteAccount, getAppwriteTablesDB } from './appwriteClient';
-import { APPWRITE_CONFIG } from './appwriteConfig';
-import {
-  immutableSessionPermissions,
-  makeAppwriteRowId,
-  mergeIntervals,
-  mergeSessions,
-  ownerPermissions,
-} from './syncUtils';
 
 const DB_ID = APPWRITE_CONFIG.databaseId;
 const COL = APPWRITE_CONFIG.collections;
@@ -80,8 +75,11 @@ export async function getCurrentCloudUser(force = false): Promise<CloudUser | nu
     const acct = await getAppwriteAccount().get();
     setCloudSessionHint(true);
     return { id: acct.$id, name: acct.name || acct.email.split('@')[0], email: acct.email };
-  } catch {
-    setCloudSessionHint(false);
+  } catch (err) {
+    // Only clear session hint on an explicit 401 Unauthorized — never on offline/5xx/429
+    if (err instanceof AppwriteException && err.code === 401) {
+      setCloudSessionHint(false);
+    }
     return null;
   }
 }
@@ -96,13 +94,21 @@ function toMs(iso?: string): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+function safeIso(raw: string | undefined, fallback?: string): string {
+  if (isParseableIso(raw)) return raw;
+  if (isParseableIso(fallback)) return fallback;
+  return new Date().toISOString();
+}
+
 function mapToRemoteBlockId(blockId: BlockId): string {
   return Object.hasOwn(TO_REMOTE_BLOCK_ID, blockId) ? TO_REMOTE_BLOCK_ID[blockId] : 'morning';
 }
 
-function mapFromRemoteBlockId(raw: unknown): BlockId {
-  const key = String(raw ?? '');
-  return Object.hasOwn(FROM_REMOTE_BLOCK_ID, key) ? FROM_REMOTE_BLOCK_ID[key] : 'primary';
+function isFatalBatchError(err: unknown): boolean {
+  if (err instanceof AppwriteException) {
+    return err.code === 401 || err.code === 403 || err.code === 429 || err.code >= 500;
+  }
+  return err instanceof TypeError; // network failure
 }
 
 async function listAllRows(tableId: string, userId: string): Promise<AnyRow[]> {
@@ -112,7 +118,11 @@ async function listAllRows(tableId: string, userId: string): Promise<AnyRow[]> {
   let cursor: string | undefined;
 
   for (let page = 0; page < 100; page++) {
-    const queries = [Query.equal('userId', userId), Query.limit(pageSize)];
+    const queries = [
+      Query.equal('userId', userId),
+      Query.orderAsc('$id'),
+      Query.limit(pageSize),
+    ];
     if (cursor) queries.push(Query.cursorAfter(cursor));
     const res = await db.listRows<AnyRow>({ databaseId: DB_ID, tableId, queries });
     all.push(...res.rows);
@@ -123,16 +133,23 @@ async function listAllRows(tableId: string, userId: string): Promise<AnyRow[]> {
   return all;
 }
 
-async function runInBatches<T>(items: T[], batchSize: number, fn: (item: T) => Promise<void>): Promise<void> {
+async function runInBatches<T>(
+  items: T[],
+  batchSize: number,
+  fn: (item: T) => Promise<void>
+): Promise<void> {
   let firstError: unknown = null;
   for (let i = 0; i < items.length; i += batchSize) {
     const chunk = items.slice(i, i + batchSize);
     const settled = await Promise.allSettled(chunk.map((item) => fn(item)));
+    let shouldAbort = false;
     for (const r of settled) {
-      if (r.status === 'rejected' && !firstError) {
-        firstError = r.reason;
+      if (r.status === 'rejected') {
+        if (!firstError) firstError = r.reason;
+        if (isFatalBatchError(r.reason)) shouldAbort = true;
       }
     }
+    if (shouldAbort) break;
   }
   if (firstError) throw firstError;
 }
@@ -208,13 +225,15 @@ export async function pushSettings(userId: string, settings: AppSettings): Promi
       timezoneLock: settings.timezoneLock,
       soundEnabled: settings.soundEnabled,
       chimeStyle: settings.chimeStyle,
-      soundVolume: Number.isFinite(settings.soundVolume) ? settings.soundVolume : 0.55,
+      soundVolume: Number.isFinite(settings.soundVolume)
+        ? Math.max(0, Math.min(1, settings.soundVolume))
+        : 0.55,
       notificationsEnabled: settings.notificationsEnabled,
-      examRecoveryStartMinutes: toSafeInt(settings.examRecoveryStartMinutes),
-      examRecoveryDurationMinutes: toSafeInt(settings.examRecoveryDurationMinutes),
+      examRecoveryStartMinutes: Math.max(0, Math.min(1439, toSafeInt(settings.examRecoveryStartMinutes))),
+      examRecoveryDurationMinutes: Math.max(240, Math.min(300, toSafeInt(settings.examRecoveryDurationMinutes))),
       autoCheckIn: settings.autoCheckIn,
       wakeLockEnabled: settings.wakeLockEnabled,
-      updatedAt: settings.updatedAt || new Date().toISOString(),
+      updatedAt: safeIso(settings.updatedAt),
     },
     permissions: ownerPermissions(userId),
   });
@@ -229,7 +248,7 @@ export async function pushSession(userId: string, session: StudySessionRecord): 
     rowId: makeAppwriteRowId(userId, session.id),
     data: {
       userId,
-      clientId: session.id,
+      clientId: session.id.slice(0, 64),
       dateKey: session.dateKey,
       blockId: mapToRemoteBlockId(session.blockId),
       subject: session.subject,
@@ -237,11 +256,11 @@ export async function pushSession(userId: string, session: StudySessionRecord): 
       focusedSeconds: toSafeInt(session.focusedSeconds),
       missedSeconds: toSafeInt(session.missedSeconds),
       cyclesCompleted: toSafeInt(session.cyclesCompleted),
-      checkedInAt: session.checkedInAt,
-      lastUpdatedAt: session.lastUpdatedAt,
+      checkedInAt: safeIso(session.checkedInAt),
+      lastUpdatedAt: safeIso(session.lastUpdatedAt, session.checkedInAt),
       completed: Boolean(session.completed),
       status: session.status,
-      pauseReason: session.pauseReason ?? null,
+      pauseReason: session.pauseReason ? session.pauseReason.slice(0, 120) : null,
     },
     permissions: immutableSessionPermissions(userId),
   });
@@ -256,12 +275,12 @@ export async function pushInterval(userId: string, interval: TimerInterval): Pro
     rowId: makeAppwriteRowId(userId, interval.id),
     data: {
       userId,
-      clientId: interval.id,
+      clientId: interval.id.slice(0, 64),
       dateKey: interval.dateKey,
       subject: interval.subject,
       blockId: mapToRemoteBlockId(interval.blockId),
-      startAt: interval.startAt,
-      endAt: interval.endAt,
+      startAt: safeIso(interval.startAt),
+      endAt: safeIso(interval.endAt, interval.startAt),
       durationSeconds: toSafeInt(interval.durationSeconds),
       isActive: Boolean(interval.isActive),
     },
@@ -320,64 +339,96 @@ export async function syncFullState(
     listAllRows(COL.examOffsets, userId),
   ]);
 
-  // 1. Settings (LWW) — only push when missing remotely or strictly newer locally
-  let mergedSettings = local.settings;
-  const remoteSettingsRow = settingsRows[0];
+  // 1. Settings (LWW) — select newest row by updatedAt and push only when missing or strictly newer locally
+  let mergedSettings = sanitizeSettings(local.settings);
+  const remoteSettingsRow = settingsRows
+    .slice()
+    .sort((a, b) => toMs(String(b.updatedAt || '')) - toMs(String(a.updatedAt || '')))[0];
   let shouldPushSettings = !remoteSettingsRow;
   if (remoteSettingsRow) {
     const remoteTime = toMs(String(remoteSettingsRow.updatedAt || ''));
-    const localTime = toMs(String(local.settings.updatedAt || ''));
+    const localTime = toMs(String(mergedSettings.updatedAt || ''));
     if (remoteTime > localTime) {
-      mergedSettings = {
-        language: remoteSettingsRow.language,
-        numerals: remoteSettingsRow.numerals,
-        theme: remoteSettingsRow.theme,
-        timezoneLock: remoteSettingsRow.timezoneLock,
-        soundEnabled: Boolean(remoteSettingsRow.soundEnabled),
-        chimeStyle: remoteSettingsRow.chimeStyle,
-        soundVolume: Number.isFinite(Number(remoteSettingsRow.soundVolume))
-          ? Number(remoteSettingsRow.soundVolume)
-          : 0.55,
-        notificationsEnabled: Boolean(remoteSettingsRow.notificationsEnabled),
-        examRecoveryStartMinutes: Number.isFinite(Number(remoteSettingsRow.examRecoveryStartMinutes))
-          ? Number(remoteSettingsRow.examRecoveryStartMinutes)
-          : 900,
-        examRecoveryDurationMinutes: Number.isFinite(Number(remoteSettingsRow.examRecoveryDurationMinutes))
-          ? Number(remoteSettingsRow.examRecoveryDurationMinutes)
-          : 270,
-        autoCheckIn: Boolean(remoteSettingsRow.autoCheckIn),
-        wakeLockEnabled: Boolean(remoteSettingsRow.wakeLockEnabled),
-        updatedAt: String(remoteSettingsRow.updatedAt),
-      };
+      mergedSettings = sanitizeSettings(remoteSettingsRow, mergedSettings);
     } else if (localTime > remoteTime) {
       shouldPushSettings = true;
     }
   }
+  const pushErrors: unknown[] = [];
   if (shouldPushSettings) {
-    await pushSettings(userId, mergedSettings);
+    try {
+      await pushSettings(userId, mergedSettings);
+    } catch (err) {
+      pushErrors.push(err);
+    }
   }
 
-  // 2. Study Sessions (deduped + merge max focusedSeconds)
-  const remoteSessions: StudySessionRecord[] = sessionRows
-    .filter((r) => typeof r.clientId === 'string' && r.clientId.length > 0)
-    .map((r) => ({
-      id: String(r.clientId),
-      userId,
-      dateKey: String(r.dateKey),
-      blockId: mapFromRemoteBlockId(r.blockId),
-      subject: r.subject,
-      plannedMinutes: Number.isFinite(Number(r.plannedMinutes)) ? Number(r.plannedMinutes) : 0,
-      focusedSeconds: Number.isFinite(Number(r.focusedSeconds)) ? Number(r.focusedSeconds) : 0,
-      missedSeconds: Number.isFinite(Number(r.missedSeconds)) ? Number(r.missedSeconds) : 0,
-      cyclesCompleted: Number.isFinite(Number(r.cyclesCompleted)) ? Number(r.cyclesCompleted) : 0,
-      checkedInAt: String(r.checkedInAt),
-      lastUpdatedAt: String(r.lastUpdatedAt),
-      completed: Boolean(r.completed),
-      status: r.status,
-      pauseReason: r.pauseReason ? String(r.pauseReason) : undefined,
-      syncStatus: 'synced',
-    }));
-  const mergedSessions = mergeSessions(local.sessions, remoteSessions);
+  // 2. Exam Offsets (LWW via updatedAt) — resolve before sessions so recovery plannedMinutes stays consistent
+  const remoteOffsetMap = new Map<
+    string,
+    { recoveryStartMinutes: number; recoveryDurationMinutes: number; updatedAt?: string }
+  >();
+  for (const r of offsetRows) {
+    const dKey = String(r.dateKey || '');
+    if (!isIsoDateKey(dKey)) continue;
+    remoteOffsetMap.set(dKey, {
+      recoveryStartMinutes: Number.isFinite(Number(r.recoveryStartMinutes))
+        ? Math.max(0, Math.min(1439, Math.round(Number(r.recoveryStartMinutes))))
+        : 900,
+      recoveryDurationMinutes: Number.isFinite(Number(r.recoveryDurationMinutes))
+        ? Math.max(60, Math.min(600, Math.round(Number(r.recoveryDurationMinutes))))
+        : 270,
+      updatedAt: isParseableIso(r.updatedAt) ? r.updatedAt : undefined,
+    });
+  }
+
+  const mergedOffsets: ExamOffsetMap = { ...local.examOffsets };
+  const dirtyOffsets: Array<[string, ExamOffsetMap[string]]> = [];
+  for (const [dKey, rem] of remoteOffsetMap.entries()) {
+    const loc = mergedOffsets[dKey];
+    if (!loc || toMs(rem.updatedAt) > toMs(loc.updatedAt)) {
+      mergedOffsets[dKey] = rem;
+    }
+  }
+  for (const [dKey, val] of Object.entries(mergedOffsets)) {
+    const rem = remoteOffsetMap.get(dKey);
+    if (!rem || toMs(val.updatedAt) > toMs(rem.updatedAt)) {
+      const stamped = val.updatedAt ? val : { ...val, updatedAt: new Date().toISOString() };
+      mergedOffsets[dKey] = stamped;
+      dirtyOffsets.push([dKey, stamped]);
+    }
+  }
+
+  // 3. Study Sessions (validated + deduped + reconciled with examOffsets)
+  const remoteSessions: StudySessionRecord[] = [];
+  for (const r of sessionRows) {
+    const clean = sanitizeSession({ ...r, id: r.clientId, syncStatus: 'synced' });
+    if (clean) remoteSessions.push({ ...clean, userId, syncStatus: 'synced' });
+  }
+  const mergedSessionsRaw = mergeSessions(local.sessions, remoteSessions);
+  const manualTotalsByDaySubj = new Map<string, number>();
+  for (const s of mergedSessionsRaw) {
+    if (s.id.startsWith('manual_')) {
+      const k = `${s.dateKey}::${s.subject}`;
+      manualTotalsByDaySubj.set(k, (manualTotalsByDaySubj.get(k) ?? 0) + s.focusedSeconds);
+    }
+  }
+  const mergedSessions = mergedSessionsRaw.map((s) => {
+    if (s.blockId !== 'recovery' || s.id.startsWith('manual_') || s.id.startsWith('custom_')) {
+      return s;
+    }
+    const offset = mergedOffsets[s.dateKey];
+    if (!offset || s.plannedMinutes === offset.recoveryDurationMinutes) return s;
+    const totalSec = s.focusedSeconds + (manualTotalsByDaySubj.get(`${s.dateKey}::${s.subject}`) ?? 0);
+    const done = totalSec >= offset.recoveryDurationMinutes * 60;
+    return {
+      ...s,
+      plannedMinutes: offset.recoveryDurationMinutes,
+      completed: done,
+      status: done ? ('completed' as const) : s.status === 'completed' ? ('paused' as const) : s.status,
+    };
+  });
+
   const remoteSessionMap = new Map(remoteSessions.map((s) => [s.id, s]));
   const dirtySessions = mergedSessions.filter((s) => {
     const rem = remoteSessionMap.get(s.id);
@@ -389,28 +440,18 @@ export async function syncFullState(
       s.plannedMinutes !== rem.plannedMinutes ||
       s.completed !== rem.completed ||
       s.status !== rem.status ||
-      s.blockId !== rem.blockId ||
+      mapToRemoteBlockId(s.blockId) !== mapToRemoteBlockId(rem.blockId) ||
       (s.pauseReason ?? '') !== (rem.pauseReason ?? '') ||
       toMs(s.lastUpdatedAt) > toMs(rem.lastUpdatedAt)
     );
   });
-  await runInBatches(dirtySessions, 8, (s) => pushSession(userId, s));
 
-  // 3. Timer Activity Intervals (immutable append-only progression)
-  const remoteIntervals: TimerInterval[] = intervalRows
-    .filter((r) => typeof r.clientId === 'string' && r.clientId.length > 0)
-    .map((r) => ({
-      id: String(r.clientId),
-      userId,
-      dateKey: String(r.dateKey),
-      subject: r.subject,
-      blockId: mapFromRemoteBlockId(r.blockId),
-      startAt: String(r.startAt),
-      endAt: String(r.endAt),
-      durationSeconds: Number.isFinite(Number(r.durationSeconds)) ? Number(r.durationSeconds) : 0,
-      isActive: Boolean(r.isActive),
-      syncStatus: 'synced',
-    }));
+  // 4. Timer Activity Intervals (validated + immutable append-only progression)
+  const remoteIntervals: TimerInterval[] = [];
+  for (const r of intervalRows) {
+    const clean = sanitizeInterval({ ...r, id: r.clientId, syncStatus: 'synced' });
+    if (clean) remoteIntervals.push({ ...clean, userId, syncStatus: 'synced' });
+  }
   const mergedIntervals = mergeIntervals(local.intervals ?? [], remoteIntervals);
   const remoteIntervalMap = new Map(remoteIntervals.map((iv) => [iv.id, iv]));
   const dirtyIntervals = mergedIntervals.filter((iv) => {
@@ -422,43 +463,19 @@ export async function syncFullState(
       toMs(iv.endAt) > toMs(rem.endAt)
     );
   });
-  await runInBatches(dirtyIntervals, 8, (iv) => pushInterval(userId, iv));
 
-  // 4. Exam Offsets (LWW via updatedAt)
-  const remoteOffsetMap = new Map<
-    string,
-    { recoveryStartMinutes: number; recoveryDurationMinutes: number; updatedAt?: string }
-  >();
-  for (const r of offsetRows) {
-    const dKey = String(r.dateKey || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dKey)) continue;
-    remoteOffsetMap.set(dKey, {
-      recoveryStartMinutes: Number.isFinite(Number(r.recoveryStartMinutes))
-        ? Number(r.recoveryStartMinutes)
-        : 900,
-      recoveryDurationMinutes: Number.isFinite(Number(r.recoveryDurationMinutes))
-        ? Number(r.recoveryDurationMinutes)
-        : 270,
-      updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : undefined,
-    });
+  // Push each table independently so one bad row never discards other tables' synced updates
+  const batchJobs = await Promise.allSettled([
+    runInBatches(dirtySessions, 8, (s) => pushSession(userId, s)),
+    runInBatches(dirtyIntervals, 8, (iv) => pushInterval(userId, iv)),
+    runInBatches(dirtyOffsets, 8, ([dKey, offset]) => pushExamOffset(userId, dKey, offset)),
+  ]);
+  for (const job of batchJobs) {
+    if (job.status === 'rejected') pushErrors.push(job.reason);
   }
-
-  const mergedOffsets: ExamOffsetMap = { ...local.examOffsets };
-  const dirtyOffsets: Array<[string, ExamOffsetMap[string]]> = [];
-
-  for (const [dKey, rem] of remoteOffsetMap.entries()) {
-    const loc = mergedOffsets[dKey];
-    if (!loc || toMs(rem.updatedAt) > toMs(loc.updatedAt)) {
-      mergedOffsets[dKey] = rem;
-    }
+  if (pushErrors.length > 0) {
+    throw pushErrors[0];
   }
-  for (const [dKey, val] of Object.entries(mergedOffsets)) {
-    const rem = remoteOffsetMap.get(dKey);
-    if (!rem || toMs(val.updatedAt) > toMs(rem.updatedAt)) {
-      dirtyOffsets.push([dKey, val]);
-    }
-  }
-  await runInBatches(dirtyOffsets, 8, ([dKey, offset]) => pushExamOffset(userId, dKey, offset));
 
   return {
     settings: mergedSettings,

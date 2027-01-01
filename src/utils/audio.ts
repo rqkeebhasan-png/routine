@@ -27,7 +27,8 @@ function getAudioContext(): AudioContext | null {
 export function playChime(style: ChimeStyle = 'bell', volume = 0.5): void {
   try {
     const ctx = getAudioContext();
-    if (!ctx) return;
+    // Skip scheduling when suspended so chimes never queue up and blast on next user tap
+    if (!ctx || ctx.state !== 'running') return;
 
     const now = ctx.currentTime;
     const clampedVol = Number.isFinite(volume) ? volume : 0.5;

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CURRENT_APP_VERSION } from '../services/appUpdate';
+import { APPWRITE_CONFIG } from '../services/storage';
 import type { ViewRoute } from '../types';
 import { formatDateKey, formatWallClockSeconds } from '../utils/format';
 
@@ -181,7 +182,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </button>
           </div>
           <button
-            onClick={() => (cloudUser ? navigate('settings') : openAuthModal())}
+            onClick={() =>
+              cloudUser || !APPWRITE_CONFIG.enabled ? navigate('settings') : openAuthModal()
+            }
             className="w-full flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
           >
             <span className="flex items-center gap-1.5 truncate">
@@ -209,9 +212,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       : isBn
                         ? 'ক্লাউড সিঙ্কড'
                         : 'Cloud synced'
-                  : isBn
-                    ? 'সিঙ্ক করতে সাইন ইন'
-                    : 'Sign in to sync'}
+                  : !APPWRITE_CONFIG.enabled
+                    ? isBn
+                      ? 'লোকাল মোড'
+                      : 'Local mode'
+                    : isBn
+                      ? 'সিঙ্ক করতে সাইন ইন'
+                      : 'Sign in to sync'}
               </span>
             </span>
             <span className="font-clock shrink-0 ml-1">v{CURRENT_APP_VERSION}</span>

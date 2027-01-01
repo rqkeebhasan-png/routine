@@ -72,11 +72,17 @@ export function toEpochMs(
   minutesOfDay: number,
   timezoneLock: 'Asia/Dhaka' | 'local'
 ): number {
+  if (!isValidDateKey(dateKey) || !Number.isFinite(minutesOfDay)) return NaN;
   const [y, m, d] = dateKey.split('-').map(Number);
-  const totalSec = Math.round(minutesOfDay * 60);
   if (timezoneLock === 'Asia/Dhaka') {
+    const totalSec = Math.round(minutesOfDay * 60);
     return Date.UTC(y, m - 1, d, 0, 0, totalSec) - DHAKA_OFFSET_MINUTES * 60_000;
   }
+  // Use calendar boundary for exact end-of-day so DST spring-forward/fall-back never shifts midnight
+  if (minutesOfDay === 1440) {
+    return new Date(y, m - 1, d + 1, 0, 0, 0).getTime();
+  }
+  const totalSec = Math.round(minutesOfDay * 60);
   return new Date(y, m - 1, d, 0, 0, totalSec).getTime();
 }
 
@@ -379,7 +385,7 @@ export function getCompletedFixedSubjects(
           !s.id.startsWith('manual_') &&
           !s.id.startsWith('custom_')
       )
-      .reduce((max, s) => Math.max(max, Number.isFinite(s.focusedSeconds) ? s.focusedSeconds : 0), 0);
+      .reduce((max, s) => Math.max(max, Number.isFinite(s.focusedSeconds) ? Math.max(0, s.focusedSeconds) : 0), 0);
     const manualSec = sessions
       .filter(
         (s) =>
@@ -387,7 +393,7 @@ export function getCompletedFixedSubjects(
           s.dateKey === dateKey &&
           s.subject === block.subject
       )
-      .reduce((acc, s) => acc + (Number.isFinite(s.focusedSeconds) ? s.focusedSeconds : 0), 0);
+      .reduce((acc, s) => acc + (Number.isFinite(s.focusedSeconds) ? Math.max(0, s.focusedSeconds) : 0), 0);
     const totalSec = fixedSec + manualSec;
     if (totalSec >= block.durationSeconds && block.durationSeconds > 0) {
       if (!completed.includes(block.subject)) {
@@ -425,18 +431,30 @@ export function advanceActiveSession(params: {
   if (session.status !== 'active' || !Number.isFinite(nowMs)) return null;
 
   const currentParts = getClockParts(nowMs, timezoneLock);
+  const safeFocused = Number.isFinite(session.focusedSeconds) ? Math.max(0, session.focusedSeconds) : 0;
+  const safePlannedMin = Number.isFinite(session.plannedMinutes) ? Math.max(0, session.plannedMinutes) : 0;
   const anchorRaw = Date.parse(session.lastUpdatedAt);
-  const anchorMs = Number.isFinite(anchorRaw) ? anchorRaw : nowMs;
-  const midnightEndMs = toEpochMs(session.dateKey, 1440, timezoneLock) - 1000;
-  const didRollOver = currentParts.dateKey !== session.dateKey && nowMs > midnightEndMs;
+  const midnightEndRaw = toEpochMs(session.dateKey, 1440, timezoneLock) - 1000;
+  const midnightEndMs = Number.isFinite(midnightEndRaw) ? midnightEndRaw : nowMs;
+  const didRollOver =
+    isValidDateKey(session.dateKey) &&
+    currentParts.dateKey !== session.dateKey &&
+    nowMs > midnightEndMs;
+  const anchorMs = Number.isFinite(anchorRaw)
+    ? didRollOver
+      ? Math.min(anchorRaw, midnightEndMs)
+      : anchorRaw
+    : didRollOver
+      ? midnightEndMs
+      : nowMs;
 
   const effectiveEndMs = didRollOver ? midnightEndMs : nowMs;
   const rawDeltaSec = Math.floor((effectiveEndMs - anchorMs) / 1000);
   const deltaSec = rawDeltaSec > 0 ? rawDeltaSec : 0;
 
   const safeManual = Number.isFinite(manualSeconds) ? Math.max(0, manualSeconds) : 0;
-  const targetSec = Math.max(0, session.plannedMinutes * 60);
-  const prevTotalSeconds = session.focusedSeconds + safeManual;
+  const targetSec = Math.max(0, safePlannedMin * 60);
+  const prevTotalSeconds = safeFocused + safeManual;
   const neededToComplete =
     targetSec > 0 ? Math.max(0, targetSec - prevTotalSeconds) : deltaSec;
 
@@ -447,10 +465,11 @@ export function advanceActiveSession(params: {
   }
 
   const creditedSeconds = alreadyComplete ? 0 : Math.min(deltaSec, neededToComplete);
-  const newFocused = session.focusedSeconds + creditedSeconds;
+  const newFocused = safeFocused + creditedSeconds;
   const nextTotalSeconds = newFocused + safeManual;
   const reachedEnd = targetSec > 0 && nextTotalSeconds >= targetSec;
-  const newLastMs = anchorMs + creditedSeconds * 1000;
+  const rawLastMs = anchorMs + creditedSeconds * 1000;
+  const newLastMs = didRollOver ? Math.min(rawLastMs, midnightEndMs) : rawLastMs;
   const newLastIso = new Date(newLastMs).toISOString();
 
   const updatedSession: StudySessionRecord = {
@@ -462,14 +481,17 @@ export function advanceActiveSession(params: {
     lastUpdatedAt: newLastIso,
   };
 
-  const updatedInterval: TimerInterval | null = interval
-    ? {
-        ...interval,
-        durationSeconds: Math.max(0, interval.durationSeconds) + creditedSeconds,
-        endAt: newLastIso,
-        isActive: !reachedEnd && !didRollOver,
-      }
-    : null;
+  let updatedInterval: TimerInterval | null = null;
+  if (interval) {
+    const ivStartMs = Date.parse(interval.startAt);
+    const safeIvEndMs = Number.isFinite(ivStartMs) ? Math.max(ivStartMs, newLastMs) : newLastMs;
+    updatedInterval = {
+      ...interval,
+      durationSeconds: Math.max(0, Number.isFinite(interval.durationSeconds) ? interval.durationSeconds : 0) + creditedSeconds,
+      endAt: new Date(safeIvEndMs).toISOString(),
+      isActive: !reachedEnd && !didRollOver,
+    };
+  }
 
   return {
     updatedSession,

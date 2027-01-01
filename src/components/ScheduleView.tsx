@@ -267,6 +267,15 @@ export const ScheduleView: React.FC = () => {
                 <option value={240}>{isBn ? '৪.০ ঘণ্টা' : '4.0 hours'}</option>
                 <option value={270}>{isBn ? '৪.৫ ঘণ্টা' : '4.5 hours'}</option>
                 <option value={300}>{isBn ? '৫.০ ঘণ্টা' : '5.0 hours'}</option>
+                {![240, 270, 300].includes(currentExamOffset.recoveryDurationMinutes) && (
+                  <option value={currentExamOffset.recoveryDurationMinutes}>
+                    {formatHours(
+                      currentExamOffset.recoveryDurationMinutes / 60,
+                      settings.language,
+                      settings.numerals
+                    )}
+                  </option>
+                )}
               </select>
             </label>
           </div>

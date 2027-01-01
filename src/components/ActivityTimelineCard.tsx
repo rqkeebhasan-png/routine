@@ -2,7 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CORE_STUDY_SUBJECTS, SUBJECTS } from '../data/studyPlan';
-import { addDaysToDateKey, getClockParts, isValidDateKey } from '../engine/timerEngine';
+import {
+  addDaysToDateKey,
+  getClockParts,
+  isValidDateKey,
+  resolveDailySchedule,
+} from '../engine/timerEngine';
 import type { SubjectCode, TimerInterval } from '../types';
 import {
   formatDateKey,
@@ -24,11 +29,15 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
   const isBn = settings.language === 'bn';
 
   const [internalDate, setInternalDate] = useState<string>(snapshot.dateKey);
-  const selectedDate = controlledDate ?? internalDate;
+  const isControlled = controlledDate !== undefined;
+  const selectedDate = isControlled ? controlledDate : internalDate;
+  const selectedDateRef = useRef<string>(selectedDate);
+  selectedDateRef.current = selectedDate;
   const setSelectedDate = (next: string | ((prev: string) => string)) => {
-    const resolved = typeof next === 'function' ? next(selectedDate) : next;
+    const resolved = typeof next === 'function' ? next(selectedDateRef.current) : next;
+    selectedDateRef.current = resolved;
     if (onDateChange) onDateChange(resolved);
-    else setInternalDate(resolved);
+    if (!isControlled) setInternalDate(resolved);
   };
   const [filterSubj, setFilterSubj] = useState<'ALL' | SubjectCode>('ALL');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -39,44 +48,45 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
     if (prevTodayRef.current !== snapshot.dateKey) {
       const prev = prevTodayRef.current;
       prevTodayRef.current = snapshot.dateKey;
-      if (!onDateChange) {
+      if (!isControlled) {
         setInternalDate((cur) => (cur === prev ? snapshot.dateKey : cur));
       }
     }
-  }, [snapshot.dateKey, onDateChange]);
+  }, [snapshot.dateKey, isControlled]);
 
-  const getIntervalDisplayDateKey = (iv: TimerInterval): string => {
-    const startMs = Date.parse(iv.startAt);
-    if (!Number.isFinite(startMs)) return iv.dateKey;
-    return getClockParts(startMs, settings.timezoneLock).dateKey;
-  };
-
-  // Filter intervals for the selected date & subject in active timezone, sorted chronologically
+  // Filter intervals by canonical dateKey (consistent with bar chart, ScheduleView & Session History)
   const dayIntervals = useMemo(() => {
     return intervals
-      .filter((iv) => getIntervalDisplayDateKey(iv) === selectedDate)
+      .filter((iv) => iv.dateKey === selectedDate)
       .filter((iv) => filterSubj === 'ALL' || iv.subject === filterSubj)
-      .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intervals, selectedDate, filterSubj, settings.timezoneLock]);
+      .sort((a, b) => (Date.parse(a.startAt) || 0) - (Date.parse(b.startAt) || 0));
+  }, [intervals, selectedDate, filterSubj]);
 
-  // All subjects that have activity on this date (for swimlanes & pills)
+  // All subjects that have activity on this date (includes non-core RECALL/EXAM/LAB when present)
   const activeSubjectsOnDay = useMemo(() => {
     const set = new Set<SubjectCode>();
     for (const iv of intervals) {
-      if (getIntervalDisplayDateKey(iv) === selectedDate) set.add(iv.subject);
+      if (iv.dateKey === selectedDate) set.add(iv.subject);
     }
-    return CORE_STUDY_SUBJECTS.filter((c) => set.has(c));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intervals, selectedDate, settings.timezoneLock]);
+    const ordered: SubjectCode[] = [...CORE_STUDY_SUBJECTS, 'RECALL', 'EXAM', 'LAB'];
+    return ordered.filter((c) => set.has(c));
+  }, [intervals, selectedDate]);
+
+  const filterSubjects = useMemo<SubjectCode[]>(() => {
+    const extra = activeSubjectsOnDay.filter((c) => !CORE_STUDY_SUBJECTS.includes(c));
+    return [...CORE_STUDY_SUBJECTS, ...extra];
+  }, [activeSubjectsOnDay]);
 
   const swimlaneSubjects = useMemo(() => {
     if (filterSubj !== 'ALL') return [filterSubj];
     if (activeSubjectsOnDay.length > 0) return activeSubjectsOnDay;
-    return snapshot.schedule.allocations.length > 0 && selectedDate === snapshot.dateKey
-      ? snapshot.schedule.allocations.map((a) => a.subject)
+    const daySched = resolveDailySchedule(selectedDate, {
+      defaultRecoveryDurationMinutes: settings.examRecoveryDurationMinutes,
+    });
+    return daySched.allocations.length > 0
+      ? daySched.allocations.map((a) => a.subject)
       : (['CHE', 'CIT'] as SubjectCode[]);
-  }, [filterSubj, activeSubjectsOnDay, snapshot.schedule.allocations, selectedDate, snapshot.dateKey]);
+  }, [filterSubj, activeSubjectsOnDay, selectedDate, settings.examRecoveryDurationMinutes]);
 
   // Enrich each interval with start/end secondsOfDay in configured timezone + cumulative progression
   const enriched = useMemo(() => {
@@ -84,21 +94,20 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
     const lastEndBySubj: Record<string, number> = {};
 
     return dayIntervals.map((iv, idx) => {
-      const startMs = Date.parse(iv.startAt);
-      const endMs = Math.max(startMs, Date.parse(iv.endAt));
+      const rawStart = Date.parse(iv.startAt);
+      const startMs = Number.isFinite(rawStart) ? rawStart : 0;
+      const rawEnd = Date.parse(iv.endAt);
+      const endMs = Number.isFinite(rawEnd) ? Math.max(startMs, rawEnd) : startMs;
       const startParts = getClockParts(startMs, settings.timezoneLock);
       const endParts = getClockParts(endMs, settings.timezoneLock);
 
       const startSec = startParts.secondsOfDay;
-      // Use recorded active durationSeconds so sleep/throttling/crash gaps don't inflate bars
       const durSec = Number.isFinite(iv.durationSeconds) ? Math.max(0, iv.durationSeconds) : 0;
-      // Handle midnight wrap relative to startParts.dateKey (consistent across timezone changes)
-      const visualEndSec =
-        endParts.dateKey === startParts.dateKey
-          ? Math.max(startSec, Math.min(endParts.secondsOfDay, startSec + Math.max(durSec, 60)))
-          : 86400;
-      const endSec =
-        endParts.dateKey === startParts.dateKey ? endParts.secondsOfDay : 86400;
+      const crossesMidnight = endParts.dateKey !== startParts.dateKey;
+      const endSec = endParts.secondsOfDay;
+      const visualEndSec = crossesMidnight
+        ? 86400
+        : Math.max(startSec, Math.min(endParts.secondsOfDay, startSec + Math.max(durSec, 60)));
 
       const prevSubjTotal = runningBySubj[iv.subject] ?? 0;
       const cumulativeSec = prevSubjTotal + durSec;
@@ -109,13 +118,14 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
         prevEndMs !== undefined && startMs > prevEndMs
           ? Math.round((startMs - prevEndMs) / 1000)
           : 0;
-      lastEndBySubj[iv.subject] = endMs;
+      lastEndBySubj[iv.subject] = Math.max(prevEndMs ?? 0, endMs);
 
       return {
         iv,
         index: idx + 1,
         startSec,
         endSec,
+        crossesMidnight,
         visualEndSec,
         durSec,
         cumulativeSec,
@@ -143,8 +153,8 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
   const nowPct = Math.max(0, Math.min(100, (snapshot.secondsOfDay / 86400) * 100));
 
   const ticks = isBn
-    ? ['12', '3', '6', '9', '12', '3', '6', '9', '12'].map(
-        (h) => `${localizeDigits(h, settings.numerals)}টা`
+    ? ['রাত ১২', 'ভোর ৩', 'সকাল ৬', 'সকাল ৯', 'দুপুর ১২', 'বিকাল ৩', 'সন্ধ্যা ৬', 'রাত ৯', 'রাত ১২'].map(
+        (s) => localizeDigits(s, settings.numerals)
       )
     : ['12 AM', '3 AM', '6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM', '12 AM'];
 
@@ -170,8 +180,8 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
           </div>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             {isBn
-              ? `নির্বাচিত দিনে মোট অন ছিল: ${formatDur(totalDaySeconds)}`
-              : `Total active on selected day: ${formatDur(totalDaySeconds)}`}
+              ? `টাইমারে রেকর্ডকৃত সময়: ${formatDur(totalDaySeconds)} (অফলাইন লগ বাদে)`
+              : `Timer active on selected day: ${formatDur(totalDaySeconds)} (excludes offline logs)`}
           </p>
         </div>
 
@@ -228,10 +238,10 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
         >
           {isBn ? 'সব বিষয়' : 'All Subjects'}
         </button>
-        {CORE_STUDY_SUBJECTS.map((code) => {
+        {filterSubjects.map((code) => {
           const meta = SUBJECTS[code];
           const count = intervals.filter(
-            (iv) => getIntervalDisplayDateKey(iv) === selectedDate && iv.subject === code
+            (iv) => iv.dateKey === selectedDate && iv.subject === code
           ).length;
           return (
             <button
@@ -313,7 +323,7 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
                           width: `${Math.min(widthPct, 100 - leftPct)}%`,
                           backgroundColor: meta.color,
                         }}
-                        title={`${formatWallClockSeconds(entry.startSec, settings.language, settings.numerals)} – ${formatWallClockSeconds(entry.endSec, settings.language, settings.numerals)} · ${formatMinutesShort(entry.durSec / 60, settings.language, settings.numerals)}`}
+                        title={`${formatWallClockSeconds(entry.startSec, settings.language, settings.numerals)} – ${entry.iv.isActive ? (isBn ? 'চলছে' : 'LIVE') : `${formatWallClockSeconds(entry.endSec, settings.language, settings.numerals)}${entry.crossesMidnight ? (isBn ? ' (+১ দিন)' : ' (+1d)') : ''}`} · ${formatDur(entry.durSec)}`}
                         aria-label={`${meta.nameEn} from ${formatWallClockSeconds(entry.startSec, 'en', 'latn')} to ${formatWallClockSeconds(entry.endSec, 'en', 'latn')}`}
                       />
                     );
@@ -373,11 +383,7 @@ export const ActivityTimelineCard: React.FC<ActivityTimelineCardProps> = ({
                 )}{' '}
             ·{' '}
             <strong>
-              {formatMinutesShort(
-                selectedInterval.durSec / 60,
-                settings.language,
-                settings.numerals
-              )}
+              {formatDur(selectedInterval.durSec)}
             </strong>
           </span>
         </div>

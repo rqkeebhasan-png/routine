@@ -28,17 +28,30 @@ export function isAndroidNativeApp(): boolean {
   return Boolean(cap?.isNativePlatform?.());
 }
 
-const ALLOWED_APK_PREFIX = 'https://github.com/rqkeebhasan-png/routine/';
+const ALLOWED_APK_PATH_PREFIX = '/rqkeebhasan-png/routine/';
+
+function isAllowedApkUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') return false;
+    return parsed.pathname.startsWith(ALLOWED_APK_PATH_PREFIX) && !raw.includes('..');
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Compares semantic versions (e.g. "1.2.1" > "1.2.0", "v2.0.0" > "1.2.0", "1.2.0-beta.1" < "1.2.0").
+ * Compares semantic versions (e.g. "1.2.1" > "1.2.0", "v2.0.0" > "1.2.0", "1.2.0-beta-2" > "1.2.0-beta-1").
  */
 export function compareSemver(a: string, b: string): number {
   const split = (raw: string) => {
-    const cleaned = raw.trim().replace(/^[vV]/, '');
-    const [corePart, prePart = ''] = cleaned.split('-', 2);
+    const withoutBuild = raw.trim().replace(/^[vV]/, '').split('+')[0] ?? '';
+    const dashIdx = withoutBuild.indexOf('-');
+    const corePart = dashIdx >= 0 ? withoutBuild.slice(0, dashIdx) : withoutBuild;
+    const prePart = dashIdx >= 0 ? withoutBuild.slice(dashIdx + 1) : '';
     const core = corePart.split('.').map((n) => parseInt(n, 10) || 0);
-    const pre = prePart ? prePart.split('.') : [];
+    const pre = prePart ? prePart.split(/[.-]/) : [];
     return { core, pre };
   };
 
@@ -116,19 +129,16 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
       return { hasUpdate: false, manifest: null, error: `HTTP ${res.status}` };
     }
     const manifest = (await res.json()) as Partial<AppVersionManifest>;
-    if (!manifest || typeof manifest.version !== 'string') {
+    if (!manifest || typeof manifest.version !== 'string' || manifest.version.trim().length === 0) {
       return { hasUpdate: false, manifest: null, error: 'Invalid version manifest' };
     }
     const rawBuild = Number(manifest.buildNumber);
     const buildNumber = Number.isInteger(rawBuild) && rawBuild > 0 ? rawBuild : 1;
     const normalized: AppVersionManifest = {
-      version: manifest.version,
+      version: manifest.version.trim(),
       buildNumber,
       publishedAt: String(manifest.publishedAt ?? ''),
-      apkUrl:
-        typeof manifest.apkUrl === 'string' && manifest.apkUrl.startsWith(ALLOWED_APK_PREFIX)
-          ? manifest.apkUrl
-          : DEFAULT_APK_DOWNLOAD_URL,
+      apkUrl: isAllowedApkUrl(manifest.apkUrl) ? manifest.apkUrl : DEFAULT_APK_DOWNLOAD_URL,
       releaseNotes: typeof manifest.releaseNotes === 'string' ? manifest.releaseNotes : undefined,
     };
     const hasUpdate = isNewerVersion(
@@ -155,11 +165,9 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
  */
 export function triggerAppUpdate(manifest: AppVersionManifest): void {
   if (isAndroidNativeApp()) {
+    const url = isAllowedApkUrl(manifest.apkUrl) ? manifest.apkUrl : DEFAULT_APK_DOWNLOAD_URL;
     const a = document.createElement('a');
-    a.href =
-      manifest.apkUrl && manifest.apkUrl.startsWith(ALLOWED_APK_PREFIX)
-        ? manifest.apkUrl
-        : DEFAULT_APK_DOWNLOAD_URL;
+    a.href = url;
     a.target = '_system';
     a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
@@ -167,9 +175,12 @@ export function triggerAppUpdate(manifest: AppVersionManifest): void {
     document.body.removeChild(a);
     return;
   }
-  fetch(window.location.href, { cache: 'reload' })
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tid = controller ? window.setTimeout(() => controller.abort(), 2500) : null;
+  fetch(window.location.href, { cache: 'reload', signal: controller?.signal })
     .catch(() => {})
     .finally(() => {
+      if (tid !== null) window.clearTimeout(tid);
       window.location.reload();
     });
 }

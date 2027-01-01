@@ -108,6 +108,10 @@ export const TimerView: React.FC = () => {
 
   const isSelectedRunning = selectedSession?.status === 'active';
   const isSelectedCompleted = Boolean(selectedBlock && selectedRemainingSeconds === 0 && selectedBlock.durationSeconds > 0);
+  const canStartSelected = Boolean(
+    selectedBlock &&
+      (!selectedBlock.isCustom || completedFixedSubjects.includes(selectedBlock.subject))
+  );
 
   const activeSubject = selectedBlock ? SUBJECTS[selectedBlock.subject] : null;
   const dialColor = !selectedBlock
@@ -368,26 +372,35 @@ export const TimerView: React.FC = () => {
                   {isSelectedRunning ? (
                     <button
                       onClick={() => pauseBlock(selectedBlock)}
-                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl card-inset border-[var(--border-strong)] text-sm font-semibold hover:bg-[var(--bg-surface-elevated)] transition-colors"
+                      disabled={isPreviewMode}
+                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl card-inset border-[var(--border-strong)] disabled:opacity-45 disabled:cursor-not-allowed text-sm font-semibold hover:bg-[var(--bg-surface-elevated)] transition-colors"
                     >
                       <Pause className="w-4 h-4" />
                       {isBn ? 'পজ করো' : 'Pause Timer'}
                     </button>
                   ) : !isSelectedCompleted ? (
-                    <button
-                      onClick={() => startBlock(selectedBlock)}
-                      disabled={isPreviewMode}
-                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-sm font-semibold transition-colors"
-                    >
-                      <Play className="w-4 h-4" />
-                      {selectedElapsedSeconds > 0
-                        ? isBn
-                          ? 'পুনরায় শুরু করো'
-                          : 'Resume Timer'
-                        : isBn
-                          ? 'টাইমার শুরু করো'
-                          : 'Start Timer'}
-                    </button>
+                    canStartSelected ? (
+                      <button
+                        onClick={() => startBlock(selectedBlock)}
+                        disabled={isPreviewMode}
+                        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-sm font-semibold transition-colors"
+                      >
+                        <Play className="w-4 h-4" />
+                        {selectedElapsedSeconds > 0
+                          ? isBn
+                            ? 'পুনরায় শুরু করো'
+                            : 'Resume Timer'
+                          : isBn
+                            ? 'টাইমার শুরু করো'
+                            : 'Start Timer'}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {isBn
+                          ? 'আগে এই বিষয়ের মেইন টাইমার শেষ করো।'
+                          : "Finish this subject's main timer first to resume."}
+                      </span>
+                    )
                   ) : completedFixedSubjects.includes(selectedBlock.subject) ? (
                     <button
                       onClick={() => openCustomForBlock(selectedBlock, true)}

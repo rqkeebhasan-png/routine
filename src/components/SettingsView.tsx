@@ -93,20 +93,27 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleEnableNotifications = async () => {
+  const handleToggleNotifications = async () => {
+    if (settings.notificationsEnabled) {
+      updateSettings({ notificationsEnabled: false });
+      flash(isBn ? 'ব্রাউজার নোটিফিকেশন বন্ধ করা হয়েছে।' : 'Browser notifications disabled.');
+      return;
+    }
     const res = await requestNotificationPermission();
     if (res === 'granted') {
       updateSettings({ notificationsEnabled: true });
       flash(isBn ? 'ব্রাউজার নোটিফিকেশন চালু হয়েছে।' : 'Browser notifications enabled.');
     } else if (res === 'unsupported') {
+      updateSettings({ notificationsEnabled: false });
       flash(
         isBn
           ? 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।'
-          : 'Notifications are not supported in this browser.'
+          : 'Notifications are not supported in this browser.',
+        'error'
       );
     } else {
       updateSettings({ notificationsEnabled: false });
-      flash(isBn ? 'নোটিফিকেশন অনুমতি দেওয়া হয়নি।' : 'Notification permission was denied.');
+      flash(isBn ? 'নোটিফিকেশন অনুমতি দেওয়া হয়নি।' : 'Notification permission was denied.', 'error');
     }
   };
 
@@ -289,30 +296,25 @@ export const SettingsView: React.FC = () => {
           </label>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <button
-            onClick={handleEnableNotifications}
-            className="flex items-center justify-center gap-2 p-3 rounded-xl card-inset hover:border-[var(--border-strong)] font-semibold"
+            type="button"
+            onClick={handleToggleNotifications}
+            className={`flex items-center justify-center gap-2 p-3 rounded-xl border font-semibold transition-colors ${
+              settings.notificationsEnabled
+                ? 'bg-[var(--accent-amber-soft)] border-amber-500/35 text-amber-500'
+                : 'card-inset hover:border-[var(--border-strong)]'
+            }`}
           >
             <Bell className="w-4 h-4 text-amber-500" />
             {settings.notificationsEnabled
               ? isBn
-                ? 'নোটিফিকেশন চালু'
-                : 'Notifications Enabled'
+                ? 'নোটিফিকেশন চালু (বন্ধ করতে ট্যাপ)'
+                : 'Notifications On (Click to disable)'
               : isBn
                 ? 'নোটিফিকেশন চালু করো'
                 : 'Enable Notifications'}
           </button>
-
-          <label className="flex items-center justify-between gap-2 p-3 rounded-xl card-inset cursor-pointer">
-            <span className="font-medium">{isBn ? 'অটো চেক-ইন' : 'Auto Check-In'}</span>
-            <input
-              type="checkbox"
-              checked={settings.autoCheckIn}
-              onChange={(e) => updateSettings({ autoCheckIn: e.target.checked })}
-              className="accent-amber-500 w-4 h-4"
-            />
-          </label>
 
           <label className="flex items-center justify-between gap-2 p-3 rounded-xl card-inset cursor-pointer">
             <span className="font-medium">{isBn ? 'স্ক্রিন অন রাখো' : 'Keep Screen Awake'}</span>
