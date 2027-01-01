@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,12 +9,14 @@ import {
   Maximize2,
   Pause,
   Play,
+  Plus,
+  PlusCircle,
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SUBJECTS } from '../data/studyPlan';
 import { getNextExam } from '../engine/timerEngine';
-import type { SubjectBlock } from '../types';
+import type { SubjectBlock, SubjectCode } from '../types';
 import {
   formatDateKey,
   formatDurationDHMS,
@@ -24,6 +26,7 @@ import {
   formatMinutesShort,
   localizeDigits,
 } from '../utils/format';
+import { CustomTimerModal } from './CustomTimerModal';
 import { PrecisionDial } from './PrecisionDial';
 
 export const TimerView: React.FC = () => {
@@ -32,6 +35,7 @@ export const TimerView: React.FC = () => {
     snapshot,
     sessions,
     todayStudyBlocks,
+    todayCustomBlocks,
     selectedBlock,
     selectBlock,
     getSessionForBlock,
@@ -49,8 +53,30 @@ export const TimerView: React.FC = () => {
 
   const isBn = settings.language === 'bn';
 
+  const [customModal, setCustomModal] = useState<{
+    open: boolean;
+    subject?: SubjectCode;
+    parentBlockId?: 'primary' | 'secondary' | 'tertiary' | 'recovery';
+    fromCompletedBlock?: boolean;
+  }>({ open: false });
+
+  const openCustomForBlock = (block: SubjectBlock, fromCompletedBlock = false) => {
+    const parentBlockId = block.isCustom
+      ? block.parentBlockId
+      : block.id !== 'exam'
+        ? (block.id as 'primary' | 'secondary' | 'tertiary' | 'recovery')
+        : undefined;
+    setCustomModal({
+      open: true,
+      subject: block.subject,
+      parentBlockId,
+      fromCompletedBlock,
+    });
+  };
+
   const getBlockLoggedSeconds = (block: SubjectBlock): number => {
     const primary = getSessionForBlock(snapshot.dateKey, block)?.focusedSeconds ?? 0;
+    if (block.isCustom) return primary;
     const manual = sessions
       .filter(
         (s) =>
@@ -67,6 +93,17 @@ export const TimerView: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [todayStudyBlocks, sessions, snapshot.dateKey]
   );
+
+  const totalTodayExtraSeconds = useMemo(
+    () => todayCustomBlocks.reduce((sum, b) => sum + getBlockLoggedSeconds(b), 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todayCustomBlocks, sessions, snapshot.dateKey]
+  );
+
+  const formatBlockDuration = (block: SubjectBlock): string =>
+    block.isCustom
+      ? formatMinutesShort(block.durationMinutes, settings.language, settings.numerals)
+      : formatHours(block.durationHours, settings.language, settings.numerals);
 
   const isSelectedRunning = selectedSession?.status === 'active';
   const isSelectedCompleted = Boolean(selectedSession?.completed) || selectedRemainingSeconds === 0;
@@ -209,25 +246,45 @@ export const TimerView: React.FC = () => {
                     <Flame className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>
-                    {isSelectedCompleted
-                      ? isBn
-                        ? 'আজকের ব্লক সম্পন্ন'
-                        : 'BLOCK COMPLETED'
-                      : isSelectedRunning
-                        ? selectedRhythm.kind === 'break'
-                          ? isBn
-                            ? `বিরতির ছন্দ · রাউন্ড ${localizeDigits(selectedRhythm.round, settings.numerals)}`
-                            : `50/10 REST RHYTHM · ROUND ${selectedRhythm.round}`
-                          : isBn
-                            ? `চলছে · রাউন্ড ${localizeDigits(selectedRhythm.round, settings.numerals)}`
-                            : `TIMER RUNNING · ROUND ${selectedRhythm.round}`
-                        : selectedElapsedSeconds > 0
-                          ? isBn
-                            ? 'পজ করা হয়েছে'
-                            : 'PAUSED — READY TO RESUME'
-                          : isBn
-                            ? 'একটানা সাবজেক্ট ব্লক'
-                            : 'CONTINUOUS SUBJECT BLOCK'}
+                    {selectedBlock.isCustom
+                      ? isSelectedCompleted
+                        ? isBn
+                          ? 'কাস্টম টাইমার সম্পন্ন'
+                          : 'CUSTOM TIMER COMPLETED'
+                        : isSelectedRunning
+                          ? selectedRhythm.kind === 'break'
+                            ? isBn
+                              ? `কাস্টম · বিরতি (রাউন্ড ${localizeDigits(selectedRhythm.round, settings.numerals)})`
+                              : `CUSTOM · REST RHYTHM (ROUND ${selectedRhythm.round})`
+                            : isBn
+                              ? `কাস্টম টাইমার চলছে · রাউন্ড ${localizeDigits(selectedRhythm.round, settings.numerals)}`
+                              : `CUSTOM TIMER RUNNING · ROUND ${selectedRhythm.round}`
+                          : selectedElapsedSeconds > 0
+                            ? isBn
+                              ? 'কাস্টম টাইমার পজ করা'
+                              : 'CUSTOM TIMER PAUSED'
+                            : isBn
+                              ? 'কাস্টম অতিরিক্ত টাইমার'
+                              : 'CUSTOM EXTRA TIMER'
+                      : isSelectedCompleted
+                        ? isBn
+                          ? 'আজকের ব্লক সম্পন্ন'
+                          : 'BLOCK COMPLETED'
+                        : isSelectedRunning
+                          ? selectedRhythm.kind === 'break'
+                            ? isBn
+                              ? `বিরতির ছন্দ · রাউন্ড ${localizeDigits(selectedRhythm.round, settings.numerals)}`
+                              : `50/10 REST RHYTHM · ROUND ${selectedRhythm.round}`
+                            : isBn
+                              ? `চলছে · রাউন্ড ${localizeDigits(selectedRhythm.round, settings.numerals)}`
+                              : `TIMER RUNNING · ROUND ${selectedRhythm.round}`
+                          : selectedElapsedSeconds > 0
+                            ? isBn
+                              ? 'পজ করা হয়েছে'
+                              : 'PAUSED — READY TO RESUME'
+                            : isBn
+                              ? 'একটানা সাবজেক্ট ব্লক'
+                              : 'CONTINUOUS SUBJECT BLOCK'}
                   </span>
                 </div>
 
@@ -242,7 +299,7 @@ export const TimerView: React.FC = () => {
                   </div>
                   <div className="text-xs sm:text-sm text-[var(--text-muted)] font-clock mt-1">
                     {isBn ? selectedBlock.labelBn : selectedBlock.labelEn} ·{' '}
-                    {formatHours(selectedBlock.durationHours, settings.language, settings.numerals)}
+                    {formatBlockDuration(selectedBlock)}
                   </div>
                 </div>
 
@@ -314,7 +371,18 @@ export const TimerView: React.FC = () => {
                           ? 'টাইমার শুরু করো'
                           : 'Start Timer'}
                     </button>
-                  ) : null}
+                  ) : (
+                    <button
+                      onClick={() => openCustomForBlock(selectedBlock, true)}
+                      disabled={isPreviewMode}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-sm font-semibold transition-colors"
+                    >
+                      <PlusCircle className="w-4 h-4" />
+                      {isBn
+                        ? `আরও পড়ো (${activeSubject.shortBn})`
+                        : `Study More (${activeSubject.shortEn} Custom)`}
+                    </button>
+                  )}
                 </div>
 
                 {isPreviewMode && (
@@ -370,10 +438,18 @@ export const TimerView: React.FC = () => {
                       : `Next day loads automatically at midnight BST · in ${formatHMS(snapshot.secondsUntilMidnight, settings.numerals)}`}
                   </p>
                 </div>
-                <span className="font-clock text-xs px-2.5 py-1 rounded-lg card-inset text-[var(--text-primary)] font-semibold">
-                  {localizeDigits((totalTodayLoggedSeconds / 3600).toFixed(1), settings.numerals)} /{' '}
-                  {formatHours(snapshot.schedule.totalPlannedHours, settings.language, settings.numerals)}
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  <span className="font-clock text-xs px-2.5 py-1 rounded-lg card-inset text-[var(--text-primary)] font-semibold">
+                    {localizeDigits((totalTodayLoggedSeconds / 3600).toFixed(1), settings.numerals)} /{' '}
+                    {formatHours(snapshot.schedule.totalPlannedHours, settings.language, settings.numerals)}
+                  </span>
+                  {totalTodayExtraSeconds > 0 && (
+                    <span className="font-clock text-[11px] px-2 py-1 rounded-lg bg-emerald-500/12 text-emerald-500 border border-emerald-500/30 font-semibold">
+                      +{formatMinutesShort(totalTodayExtraSeconds / 60, settings.language, settings.numerals)}{' '}
+                      {isBn ? 'অতিরিক্ত' : 'extra'}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex h-10 gap-1.5 rounded-xl overflow-hidden">
@@ -425,8 +501,8 @@ export const TimerView: React.FC = () => {
         <div className="lg:col-span-5 space-y-5">
           {/* Today's Dynamic Subject Blocks */}
           <section className="card-surface rounded-2xl p-5 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h2 className="text-sm font-semibold">
                   {isBn ? 'আজকের সাবজেক্ট ব্লকসমূহ' : "Today's Subject Blocks"}
                 </h2>
@@ -436,24 +512,45 @@ export const TimerView: React.FC = () => {
                       ? `মোট ${localizeDigits(todayStudyBlocks.length, settings.numerals)}টি একটানা ব্লক · ${formatHours(snapshot.schedule.totalPlannedHours, 'bn', settings.numerals)}`
                       : `${todayStudyBlocks.length} continuous ${todayStudyBlocks.length === 1 ? 'block' : 'blocks'} · ${formatHours(snapshot.schedule.totalPlannedHours, 'en', settings.numerals)} total`
                     : isBn
-                      ? 'কোনো পড়ার ব্লক নেই'
-                      : 'No study blocks today'}
+                      ? 'কোনো নির্ধারিত ব্লক নেই'
+                      : 'No scheduled blocks today'}
                 </p>
               </div>
-              <button
-                onClick={() => navigate('schedule')}
-                className="text-xs font-semibold text-amber-500 hover:text-amber-400 inline-flex items-center gap-1"
-              >
-                {isBn ? 'অন্য দিন' : 'Calendar'}
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {!isPreviewMode && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomModal({ open: true })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--accent-amber-soft)] border border-amber-500/35 text-amber-500 hover:bg-amber-500/20 text-[11px] font-semibold transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {isBn ? 'কাস্টম' : 'Custom'}
+                  </button>
+                )}
+                <button
+                  onClick={() => navigate('schedule')}
+                  className="text-xs font-semibold text-[var(--text-secondary)] hover:text-amber-400 inline-flex items-center gap-1"
+                >
+                  {isBn ? 'অন্য দিন' : 'Calendar'}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {todayStudyBlocks.length === 0 ? (
-              <div className="rounded-xl card-inset p-5 text-center text-xs text-[var(--text-muted)]">
-                {isBn
-                  ? 'এই তারিখে PDF অনুযায়ী কোনো বিষয়ের ঘণ্টা বরাদ্দ নেই।'
-                  : 'No subject hours are allocated in the PDF for this date.'}
+              <div className="rounded-xl card-inset p-5 text-center text-xs text-[var(--text-muted)] space-y-2">
+                <p>
+                  {isBn
+                    ? 'এই তারিখে PDF অনুযায়ী কোনো বিষয়ের ঘণ্টা বরাদ্দ নেই।'
+                    : 'No subject hours are allocated in the PDF for this date.'}
+                </p>
+                {!isPreviewMode && (
+                  <p className="text-[11px] text-amber-500">
+                    {isBn
+                      ? 'চাইলে উপরের "+ কাস্টম" বাটনে ক্লিক করে যেকোনো বিষয়ের টাইমার চালু করতে পারো।'
+                      : 'Use "+ Custom" above to run a custom timer under any subject.'}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -515,6 +612,28 @@ export const TimerView: React.FC = () => {
                           >
                             {formatHours(block.durationHours, settings.language, settings.numerals)}
                           </span>
+                          {!isPreviewMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCustomForBlock(block, isDone);
+                              }}
+                              className="w-7 h-7 rounded-lg card-surface hover:border-amber-500/50 hover:text-amber-500 flex items-center justify-center transition-colors"
+                              title={
+                                isBn
+                                  ? `${meta.shortBn}-এ কাস্টম টাইমার চালু করো`
+                                  : `Start custom timer for ${meta.shortEn}`
+                              }
+                              aria-label={
+                                isBn
+                                  ? `${meta.nameBn}-এর জন্য কাস্টম টাইমার`
+                                  : `Custom timer for ${meta.nameEn}`
+                              }
+                            >
+                              <PlusCircle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {!isDone && !isPreviewMode && (
                             <button
                               type="button"
@@ -553,7 +672,7 @@ export const TimerView: React.FC = () => {
                         />
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] font-clock text-[var(--text-secondary)]">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-clock text-[var(--text-secondary)]">
                         <span>
                           {isRunning
                             ? isBn
@@ -578,9 +697,165 @@ export const TimerView: React.FC = () => {
                           {formatHMS(rem, settings.numerals)}
                         </span>
                       </div>
+
+                      {isDone && !isPreviewMode && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCustomForBlock(block, true);
+                          }}
+                          className="w-full h-8 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/35 text-amber-500 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          {isBn
+                            ? 'ফিক্সড সময় শেষ — আরও পড়তে কাস্টম টাইমার চালাও'
+                            : 'Fixed time done — start custom extra timer'}
+                        </button>
+                      )}
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Today's Saved Custom / Extra Timers */}
+            {todayCustomBlocks.length > 0 && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    {isBn ? 'কাস্টম / অতিরিক্ত টাইমার' : 'Custom Extra Timers'}
+                  </span>
+                  <span className="font-clock text-[11px] text-emerald-500 font-semibold">
+                    +{formatMinutesShort(totalTodayExtraSeconds / 60, settings.language, settings.numerals)}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {todayCustomBlocks.map((block) => {
+                    const meta = SUBJECTS[block.subject];
+                    const sess = getSessionForBlock(snapshot.dateKey, block);
+                    const logged = getBlockLoggedSeconds(block);
+                    const rem = Math.max(0, block.durationSeconds - logged);
+                    const pct = Math.min(100, (logged / Math.max(1, block.durationSeconds)) * 100);
+                    const isRunning = sess?.status === 'active';
+                    const isDone = Boolean(sess?.completed) || rem === 0;
+                    const isSelected = selectedBlock?.id === block.id;
+
+                    return (
+                      <div
+                        key={block.id}
+                        onClick={() => selectBlock(block.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') selectBlock(block.id);
+                        }}
+                        className={`rounded-2xl border p-3.5 transition-all space-y-2 ${
+                          isSelected
+                            ? 'border-amber-500/50 bg-[var(--accent-amber-soft)]/50'
+                            : 'border-dashed border-[var(--border-strong)] bg-[var(--bg-inset)]/35 hover:border-amber-500/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: meta.color }}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-semibold text-xs truncate">
+                                  {isBn ? meta.nameBn : meta.nameEn}
+                                </span>
+                                <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                                  {isBn ? 'কাস্টম' : 'Custom'}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {isBn
+                                  ? `কাস্টম টাইমার #${localizeDigits(block.order, settings.numerals)}`
+                                  : `Custom Timer #${block.order}`}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className="font-clock text-[11px] font-bold px-2 py-0.5 rounded-lg border"
+                              style={{
+                                backgroundColor: meta.softBg,
+                                borderColor: meta.borderColor,
+                                color: meta.color,
+                              }}
+                            >
+                              {formatBlockDuration(block)}
+                            </span>
+                            {!isDone && !isPreviewMode && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (isRunning) pauseBlock(block);
+                                  else startBlock(block);
+                                }}
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
+                                  isRunning
+                                    ? 'bg-amber-500 text-slate-950'
+                                    : 'card-surface hover:border-[var(--border-strong)]'
+                                }`}
+                                aria-label={isRunning ? 'Pause custom timer' : 'Start custom timer'}
+                              >
+                                {isRunning ? (
+                                  <Pause className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
+                            {isDone && (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="h-1.5 rounded-full card-surface overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${Math.max(pct, logged > 0 ? 2 : 0)}%`,
+                              backgroundColor: isDone ? '#10B981' : meta.color,
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between text-[10px] font-clock text-[var(--text-secondary)]">
+                          <span>
+                            {isRunning
+                              ? isBn
+                                ? '● চলছে'
+                                : '● Running'
+                              : isDone
+                                ? isBn
+                                  ? 'সম্পন্ন ও সেভ করা হয়েছে'
+                                  : 'Completed & saved'
+                                : logged > 0
+                                  ? isBn
+                                    ? 'পজ করা'
+                                    : 'Paused'
+                                  : isBn
+                                    ? 'শুরু হয়নি'
+                                    : 'Ready'}
+                          </span>
+                          <span>
+                            {formatHMS(logged, settings.numerals)} /{' '}
+                            {formatHMS(block.durationSeconds, settings.numerals)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </section>
@@ -641,6 +916,13 @@ export const TimerView: React.FC = () => {
           )}
         </div>
       </div>
+      <CustomTimerModal
+        open={customModal.open}
+        initialSubject={customModal.subject}
+        initialParentBlockId={customModal.parentBlockId}
+        fromCompletedBlock={customModal.fromCompletedBlock}
+        onClose={() => setCustomModal({ open: false })}
+      />
     </div>
   );
 };

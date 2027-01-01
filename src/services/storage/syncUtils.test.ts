@@ -47,6 +47,55 @@ describe('mergeSessions', () => {
     expect(merged[0].focusedSeconds).toBe(3200);
     expect(merged[0].cyclesCompleted).toBe(1);
   });
+
+  it('preserves custom timer sessions independently from fixed blocks on the same day and subject', () => {
+    const fixed: StudySessionRecord = {
+      id: 'blk_fixed_che',
+      dateKey: '2027-01-01',
+      blockId: 'primary',
+      subject: 'CHE',
+      plannedMinutes: 420,
+      focusedSeconds: 25200,
+      missedSeconds: 0,
+      cyclesCompleted: 7,
+      checkedInAt: '2027-01-01T02:00:00.000Z',
+      lastUpdatedAt: '2027-01-01T09:00:00.000Z',
+      completed: true,
+      status: 'completed',
+      syncStatus: 'local',
+    };
+    const customLocal: StudySessionRecord = {
+      id: 'custom_che_extra1',
+      dateKey: '2027-01-01',
+      blockId: 'primary',
+      subject: 'CHE',
+      plannedMinutes: 45,
+      focusedSeconds: 1200,
+      missedSeconds: 0,
+      cyclesCompleted: 0,
+      checkedInAt: '2027-01-01T10:00:00.000Z',
+      lastUpdatedAt: '2027-01-01T10:20:00.000Z',
+      completed: false,
+      status: 'paused',
+      syncStatus: 'local',
+    };
+    const customRemote: StudySessionRecord = {
+      ...customLocal,
+      focusedSeconds: 2700,
+      completed: true,
+      status: 'completed',
+      lastUpdatedAt: '2027-01-01T10:45:00.000Z',
+    };
+
+    const merged = mergeSessions([fixed, customLocal], [customRemote]);
+    expect(merged).toHaveLength(2);
+    const mergedFixed = merged.find((s) => s.id === 'blk_fixed_che');
+    const mergedCustom = merged.find((s) => s.id === 'custom_che_extra1');
+    expect(mergedFixed?.focusedSeconds).toBe(25200);
+    expect(mergedCustom?.focusedSeconds).toBe(2700);
+    expect(mergedCustom?.completed).toBe(true);
+    expect(mergedCustom?.status).toBe('completed');
+  });
 });
 
 describe('immutableSessionPermissions', () => {

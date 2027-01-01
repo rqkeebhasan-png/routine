@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Minimize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SUBJECTS } from '../data/studyPlan';
-import { formatHMS, formatHours, formatMS, formatWallClockSeconds } from '../utils/format';
+import { formatHMS, formatHours, formatMS, formatMinutesShort, formatWallClockSeconds } from '../utils/format';
 import { PrecisionDial } from './PrecisionDial';
 
 export const ZenOverlay: React.FC = () => {
@@ -89,27 +89,45 @@ export const ZenOverlay: React.FC = () => {
       <div className="relative flex flex-col items-center justify-center gap-5 my-auto">
         <div className="text-center">
           <div className="text-xs uppercase tracking-[0.22em] font-semibold" style={{ color }}>
-            {isCompleted
-              ? isBn
-                ? 'ব্লক সম্পন্ন'
-                : 'BLOCK COMPLETE'
-              : isRunning
-                ? selectedRhythm.kind === 'break'
-                  ? isBn
-                    ? '১০ মিনিট বিরতির ছন্দ'
-                    : 'REST RHYTHM'
+            {selectedBlock.isCustom
+              ? isCompleted
+                ? isBn
+                  ? 'কাস্টম টাইমার সম্পন্ন'
+                  : 'CUSTOM TIMER COMPLETE'
+                : isRunning
+                  ? selectedRhythm.kind === 'break'
+                    ? isBn
+                      ? 'কাস্টম · বিরতির ছন্দ'
+                      : 'CUSTOM · REST RHYTHM'
+                    : isBn
+                      ? 'কাস্টম টাইমার চলছে'
+                      : 'CUSTOM EXTRA FOCUS'
                   : isBn
-                    ? 'ফোকাস চলছে'
-                    : 'CONTINUOUS FOCUS'
-                : isBn
-                  ? 'পজ করা'
-                  : 'READY'}
+                    ? 'কাস্টম টাইমার পজ'
+                    : 'CUSTOM READY'
+              : isCompleted
+                ? isBn
+                  ? 'ব্লক সম্পন্ন'
+                  : 'BLOCK COMPLETE'
+                : isRunning
+                  ? selectedRhythm.kind === 'break'
+                    ? isBn
+                      ? '১০ মিনিট বিরতির ছন্দ'
+                      : 'REST RHYTHM'
+                    : isBn
+                      ? 'ফোকাস চলছে'
+                      : 'CONTINUOUS FOCUS'
+                  : isBn
+                    ? 'পজ করা'
+                    : 'READY'}
           </div>
           <div className="text-2xl sm:text-3xl font-bold mt-2">
             {isBn ? subj.nameBn : subj.nameEn}
           </div>
           <div className="font-clock text-xs text-slate-400 mt-1">
-            {formatHours(selectedBlock.durationHours, settings.language, settings.numerals)}
+            {selectedBlock.isCustom
+              ? formatMinutesShort(selectedBlock.durationMinutes, settings.language, settings.numerals)
+              : formatHours(selectedBlock.durationHours, settings.language, settings.numerals)}
           </div>
         </div>
 

@@ -71,8 +71,10 @@ export interface RoutinePhase {
  * Never split across multiple smaller wall-clock windows.
  */
 export interface SubjectBlock {
-  id: 'primary' | 'secondary' | 'tertiary' | 'recovery' | 'exam';
+  id: 'primary' | 'secondary' | 'tertiary' | 'recovery' | 'exam' | `custom_${string}`;
   kind: 'study' | 'exam';
+  isCustom?: boolean;
+  parentBlockId?: 'primary' | 'secondary' | 'tertiary' | 'recovery';
   dateKey: string; // YYYY-MM-DD
   order: number;
   subject: SubjectCode;

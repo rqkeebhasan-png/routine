@@ -416,7 +416,13 @@ export const AnalyticsView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 capitalize text-[var(--text-secondary)]">
-                        {s.blockId}
+                        {s.id.startsWith('custom_') ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                            {isBn ? 'কাস্টম' : 'Custom'}
+                          </span>
+                        ) : (
+                          s.blockId
+                        )}
                       </td>
                       <td className="py-3 px-4 font-clock text-emerald-500 font-semibold">
                         {formatMinutesShort(s.focusedSeconds / 60, settings.language, settings.numerals)}

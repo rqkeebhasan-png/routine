@@ -46,6 +46,39 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isCustomSession(s: StudySessionRecord): boolean {
+  return s.id.startsWith('custom_');
+}
+
+function isManualSession(s: StudySessionRecord): boolean {
+  return s.id.startsWith('manual_');
+}
+
+function matchesBlock(s: StudySessionRecord, block: SubjectBlock): boolean {
+  if (block.isCustom) return s.id === block.id;
+  return (
+    s.dateKey === block.dateKey &&
+    s.blockId === block.id &&
+    s.subject === block.subject &&
+    !isManualSession(s) &&
+    !isCustomSession(s)
+  );
+}
+
+function toParentBlockId(
+  blockId: StudySessionRecord['blockId']
+): 'primary' | 'secondary' | 'tertiary' | 'recovery' {
+  if (
+    blockId === 'primary' ||
+    blockId === 'secondary' ||
+    blockId === 'tertiary' ||
+    blockId === 'recovery'
+  ) {
+    return blockId;
+  }
+  return 'primary';
+}
+
 interface AppContextValue {
   route: ViewRoute;
   navigate: (route: ViewRoute) => void;
@@ -62,8 +95,9 @@ interface AppContextValue {
   setPreviewDateTime: (epochMs: number) => void;
   exitPreviewMode: () => void;
 
-  // Dynamic Continuous Per-Subject Blocks
+  // Dynamic Continuous Per-Subject Blocks & Custom Extra Timers
   todayStudyBlocks: SubjectBlock[];
+  todayCustomBlocks: SubjectBlock[];
   selectedBlock: SubjectBlock | null;
   selectBlock: (blockId: SubjectBlock['id']) => void;
   getSessionForBlock: (dateKey: string, block: SubjectBlock) => StudySessionRecord | null;
@@ -79,6 +113,11 @@ interface AppContextValue {
   runningSession: StudySessionRecord | null;
   startBlock: (block: SubjectBlock) => void;
   pauseBlock: (block?: SubjectBlock) => void;
+  startCustomTimer: (entry: {
+    subject: SubjectCode;
+    minutes: number;
+    parentBlockId?: 'primary' | 'secondary' | 'tertiary' | 'recovery';
+  }) => void;
   addManualSession: (entry: {
     dateKey: string;
     subject: SubjectCode;
@@ -205,6 +244,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [snapshot.schedule.blocks]
   );
 
+  // Today's persisted custom extra-study timers (rebuilt cleanly from sessions so progress always persists)
+  const todayCustomBlocks = useMemo<SubjectBlock[]>(() => {
+    const customSessions = sessions
+      .filter((s) => s.dateKey === snapshot.dateKey && isCustomSession(s))
+      .slice()
+      .sort((a, b) => Date.parse(a.checkedInAt) - Date.parse(b.checkedInAt));
+
+    const countBySubject: Record<string, number> = {};
+    return customSessions.map((s) => {
+      const idx = (countBySubject[s.subject] ?? 0) + 1;
+      countBySubject[s.subject] = idx;
+      const mins = Math.max(1, s.plannedMinutes);
+      return {
+        id: s.id as `custom_${string}`,
+        kind: 'study',
+        isCustom: true,
+        parentBlockId: toParentBlockId(s.blockId),
+        dateKey: s.dateKey,
+        order: idx,
+        subject: s.subject,
+        labelEn: `Custom Timer #${idx}`,
+        labelBn: `কাস্টম টাইমার #${idx}`,
+        durationHours: Number((mins / 60).toFixed(2)),
+        durationMinutes: mins,
+        durationSeconds: mins * 60,
+      };
+    });
+  }, [sessions, snapshot.dateKey]);
+
+  const allTodayBlocks = useMemo(
+    () => [...todayStudyBlocks, ...todayCustomBlocks],
+    [todayStudyBlocks, todayCustomBlocks]
+  );
+
   // Auto-select appropriate block when date rolls over at midnight Asia/Dhaka
   const prevDateKeyRef = useRef<string>(snapshot.dateKey);
   useEffect(() => {
@@ -215,58 +288,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [snapshot.dateKey]);
 
   const selectedBlock = useMemo<SubjectBlock | null>(() => {
-    if (todayStudyBlocks.length === 0) return null;
+    if (allTodayBlocks.length === 0) return null;
     if (selectedBlockId) {
-      const match = todayStudyBlocks.find((b) => b.id === selectedBlockId);
+      const match = allTodayBlocks.find((b) => b.id === selectedBlockId);
       if (match) return match;
     }
-    // Prefer a currently running block on today's date, otherwise first incomplete block, else first block
-    const running = todayStudyBlocks.find((b) =>
-      sessions.some(
-        (s) =>
-          s.dateKey === snapshot.dateKey &&
-          s.blockId === b.id &&
-          s.subject === b.subject &&
-          s.status === 'active'
-      )
+    // Prefer a currently running block on today's date (fixed or custom)
+    const running = allTodayBlocks.find((b) =>
+      sessions.some((s) => matchesBlock(s, b) && s.status === 'active')
     );
     if (running) return running;
-    const incomplete = todayStudyBlocks.find(
-      (b) =>
-        !sessions.some(
-          (s) =>
-            s.dateKey === snapshot.dateKey &&
-            s.blockId === b.id &&
-            s.subject === b.subject &&
-            s.completed
-        )
+    // Otherwise prefer first incomplete fixed block, then first incomplete custom block
+    const incomplete = allTodayBlocks.find(
+      (b) => !sessions.some((s) => matchesBlock(s, b) && s.completed)
     );
-    return incomplete ?? todayStudyBlocks[0];
-  }, [todayStudyBlocks, selectedBlockId, sessions, snapshot.dateKey]);
+    return incomplete ?? allTodayBlocks[0];
+  }, [allTodayBlocks, selectedBlockId, sessions]);
 
   const getSessionForBlock = useCallback(
     (dateKey: string, block: SubjectBlock): StudySessionRecord | null => {
-      // Find the matching dynamic block session for this exact dateKey + blockId + subject
-      const exact = sessions.find(
-        (s) =>
-          s.dateKey === dateKey &&
-          s.blockId === block.id &&
-          s.subject === block.subject &&
-          !s.id.startsWith('manual_')
-      );
+      const target = block.dateKey === dateKey ? block : { ...block, dateKey };
+      const exact = sessions.find((s) => matchesBlock(s, target));
       return exact ?? null;
     },
     [sessions]
   );
 
-  // Sum all logged seconds for a block (including any manual offline entries for the same date & subject!)
+  // Sum all logged seconds for a block (manual offline entries count only on fixed blocks to avoid double-counting)
   const getTotalLoggedSecondsForBlock = useCallback(
     (dateKey: string, block: SubjectBlock): number => {
       const primarySession = getSessionForBlock(dateKey, block);
+      if (block.isCustom) {
+        return primarySession?.focusedSeconds ?? 0;
+      }
       const manualSec = sessions
         .filter(
           (s) =>
-            s.id.startsWith('manual_') &&
+            isManualSession(s) &&
             s.dateKey === dateKey &&
             s.subject === block.subject
         )
@@ -411,7 +469,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Update active timer activity interval live
       let changedIv: TimerInterval | null = null;
       const nextIntervals = intervalsRef.current.map((iv) => {
-        if (!iv.isActive || iv.dateKey !== current.dateKey || iv.blockId !== current.blockId) {
+        if (
+          !iv.isActive ||
+          iv.dateKey !== current.dateKey ||
+          iv.subject !== current.subject ||
+          iv.blockId !== current.blockId
+        ) {
           return iv;
         }
         changedIv = {
@@ -577,7 +640,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedBlockId(blockId);
   }, []);
 
-  // Start / Resume a continuous dynamic subject block (auto-pauses any other active block!)
+  // Start / Resume a continuous dynamic subject block or custom timer (auto-pauses any other active session!)
   const startBlock = useCallback(
     (block: SubjectBlock) => {
       if (previewBase) return; // Don't write fake sessions while previewing dates
@@ -585,16 +648,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setSelectedBlockId(block.id);
       const nowIso = new Date().toISOString();
+      const persistedBlockId = block.isCustom
+        ? block.parentBlockId ?? 'primary'
+        : toParentBlockId(block.id as StudySessionRecord['blockId']);
 
       // Pause any other active session
       const pausedOthers: StudySessionRecord[] = [];
       let nextList = sessions.map((s) => {
-        const isSameBlock =
-          s.dateKey === block.dateKey &&
-          s.blockId === block.id &&
-          s.subject === block.subject &&
-          !s.id.startsWith('manual_');
-        if (s.status === 'active' && !isSameBlock && !s.id.startsWith('manual_')) {
+        const isSameBlock = matchesBlock(s, block);
+        if (s.status === 'active' && !isSameBlock && !isManualSession(s)) {
           const paused: StudySessionRecord = {
             ...s,
             status: 'paused',
@@ -606,13 +668,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return s;
       });
 
-      const existing = nextList.find(
-        (s) =>
-          s.dateKey === block.dateKey &&
-          s.blockId === block.id &&
-          s.subject === block.subject &&
-          !s.id.startsWith('manual_')
-      );
+      const existing = nextList.find((s) => matchesBlock(s, block));
 
       let target: StudySessionRecord;
       if (existing) {
@@ -626,9 +682,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nextList = nextList.map((s) => (s.id === existing.id ? target : s));
       } else {
         target = {
-          id: makeId('blk'),
+          id: block.isCustom ? block.id : makeId('blk'),
           dateKey: block.dateKey,
-          blockId: block.id,
+          blockId: persistedBlockId,
           subject: block.subject,
           plannedMinutes: block.durationMinutes,
           focusedSeconds: 0,
@@ -652,7 +708,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: makeId('iv'),
         dateKey: block.dateKey,
         subject: block.subject,
-        blockId: block.id,
+        blockId: persistedBlockId,
+        startAt: nowIso,
+        endAt: nowIso,
+        durationSeconds: 0,
+        isActive: true,
+        syncStatus: 'local',
+      };
+      const nextIntervals = [
+        newInterval,
+        ...intervalsRef.current.map((iv) => {
+          if (!iv.isActive) return iv;
+          const closed: TimerInterval = { ...iv, isActive: false, endAt: nowIso };
+          closedIvs.push(closed);
+          return closed;
+        }),
+      ];
+      setIntervals(nextIntervals);
+      dataAdapter.saveIntervals(nextIntervals);
+
+      if (cloudUserRef.current) {
+        const uid = cloudUserRef.current.id;
+        pushSession(uid, target).catch(() => {});
+        pausedOthers.forEach((p) => pushSession(uid, p).catch(() => {}));
+        pushInterval(uid, newInterval).catch(() => {});
+        closedIvs.forEach((iv) => pushInterval(uid, iv).catch(() => {}));
+      }
+    },
+    [previewBase, sessions]
+  );
+
+  // Create and immediately start a custom extra-study timer under a subject
+  const startCustomTimer = useCallback(
+    (entry: {
+      subject: SubjectCode;
+      minutes: number;
+      parentBlockId?: 'primary' | 'secondary' | 'tertiary' | 'recovery';
+    }) => {
+      if (previewBase) return;
+      const clampedMinutes = Math.max(1, Math.min(720, Math.round(entry.minutes)));
+      const nowIso = new Date().toISOString();
+      const dateKey = snapshotRef.current.dateKey;
+      const customId = makeId('custom') as `custom_${string}`;
+      const persistedBlockId = entry.parentBlockId ?? 'primary';
+
+      // Pause any currently active session
+      const pausedOthers: StudySessionRecord[] = [];
+      const pausedList = sessions.map((s) => {
+        if (s.status === 'active' && !isManualSession(s)) {
+          const paused: StudySessionRecord = {
+            ...s,
+            status: 'paused',
+            lastUpdatedAt: nowIso,
+          };
+          pausedOthers.push(paused);
+          return paused;
+        }
+        return s;
+      });
+
+      const target: StudySessionRecord = {
+        id: customId,
+        dateKey,
+        blockId: persistedBlockId,
+        subject: entry.subject,
+        plannedMinutes: clampedMinutes,
+        focusedSeconds: 0,
+        missedSeconds: 0,
+        cyclesCompleted: 0,
+        checkedInAt: nowIso,
+        lastUpdatedAt: nowIso,
+        completed: false,
+        status: 'active',
+        syncStatus: 'local',
+      };
+
+      const nextList = [target, ...pausedList];
+      setSessions(nextList);
+      dataAdapter.saveSessions(nextList);
+      setSelectedBlockId(customId);
+
+      // Close any active intervals and open a fresh one for this custom timer
+      const closedIvs: TimerInterval[] = [];
+      const newInterval: TimerInterval = {
+        id: makeId('iv'),
+        dateKey,
+        subject: entry.subject,
+        blockId: persistedBlockId,
         startAt: nowIso,
         endAt: nowIso,
         durationSeconds: 0,
@@ -809,6 +951,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPreviewDateTime,
     exitPreviewMode,
     todayStudyBlocks,
+    todayCustomBlocks,
     selectedBlock,
     selectBlock,
     getSessionForBlock,
@@ -822,6 +965,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     runningSession,
     startBlock,
     pauseBlock,
+    startCustomTimer,
     addManualSession,
     examOffsets,
     setExamDayOffset,
