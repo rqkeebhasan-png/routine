@@ -1,50 +1,21 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Bell,
   Cloud,
   CloudOff,
-  Download,
-  Eye,
   LogOut,
   RefreshCw,
-  RotateCcw,
-  Trash2,
-  Upload,
   Volume2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { toEpochMs } from '../engine/timerEngine';
 import { APPWRITE_CONFIG } from '../services/storage';
-import type { BackupPayload, ChimeStyle } from '../types';
+import type { ChimeStyle } from '../types';
 import { playChime, requestNotificationPermission } from '../utils/audio';
-
-const PREVIEW_PRESETS: Array<{
-  labelEn: string;
-  labelBn: string;
-  dateKey: string;
-  minutes: number;
-}> = [
-  { labelEn: 'Jan 1 · CHE 7h + CIT 3h', labelBn: '১ জানু · রসায়ন ৭ ঘ + CIT ৩ ঘ', dateKey: '2027-01-01', minutes: 600 },
-  { labelEn: 'Jan 4 · CHE Exam + EEE 4.5h', labelBn: '৪ জানু · পরীক্ষা + EEE ৪.৫ ঘ', dateKey: '2027-01-04', minutes: 630 },
-  { labelEn: 'Jan 6 · EEE 6h + MAT 2.5h + CIT 1.5h', labelBn: '৬ জানু · EEE ৬ + ম্যাথ ২.৫ + CIT ১.৫', dateKey: '2027-01-06', minutes: 600 },
-  { labelEn: 'Jan 10 · EEE Exam + PHY 4.5h', labelBn: '১০ জানু · পরীক্ষা + ফিজিক্স ৪.৫ ঘ', dateKey: '2027-01-10', minutes: 630 },
-  { labelEn: 'Jan 12 · PHY 6h + MAT 3h + CIT 1h', labelBn: '১২ জানু · ফিজিক্স ৬ + ম্যাথ ৩ + CIT ১', dateKey: '2027-01-12', minutes: 600 },
-  { labelEn: 'Jan 16 · MAT 8h + CIT 2h', labelBn: '১৬ জানু · ম্যাথ ৮ ঘ + CIT ২ ঘ', dateKey: '2027-01-16', minutes: 600 },
-  { labelEn: 'Jan 20 · CIT 10h (Array)', labelBn: '২০ জানু · CIT ১০ ঘ (অ্যারে)', dateKey: '2027-01-20', minutes: 600 },
-  { labelEn: 'Jan 25 · CIT Final Exam', labelBn: '২৫ জানু · CIT ফাইনাল পরীক্ষা', dateKey: '2027-01-25', minutes: 600 },
-];
 
 export const SettingsView: React.FC = () => {
   const {
     settings,
     updateSettings,
-    isPreviewMode,
-    setPreviewDateTime,
-    exitPreviewMode,
-    exportData,
-    importData,
-    resetAllData,
-    navigate,
     cloudUser,
     cloudSyncState,
     cloudLastSyncedAt,
@@ -55,10 +26,7 @@ export const SettingsView: React.FC = () => {
   } = useApp();
 
   const isBn = settings.language === 'bn';
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [customDate, setCustomDate] = useState('2027-01-01');
-  const [customTime, setCustomTime] = useState('07:20');
 
   const flash = (msg: string) => {
     setStatusMsg(msg);
@@ -71,70 +39,27 @@ export const SettingsView: React.FC = () => {
       updateSettings({ notificationsEnabled: true });
       flash(isBn ? 'ব্রাউজার নোটিফিকেশন চালু হয়েছে।' : 'Browser notifications enabled.');
     } else if (res === 'unsupported') {
-      flash(isBn ? 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।' : 'Notifications are not supported in this browser.');
+      flash(
+        isBn
+          ? 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।'
+          : 'Notifications are not supported in this browser.'
+      );
     } else {
       updateSettings({ notificationsEnabled: false });
       flash(isBn ? 'নোটিফিকেশন অনুমতি দেওয়া হয়নি।' : 'Notification permission was denied.');
     }
   };
 
-  const handleExport = () => {
-    const payload = exportData();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pstu-routine-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    flash(isBn ? 'ব্যাকআপ ফাইল ডাউনলোড হয়েছে।' : 'Backup JSON exported.');
-  };
-
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result)) as BackupPayload;
-        importData(parsed);
-        flash(isBn ? 'ব্যাকআপ সফলভাবে রিস্টোর হয়েছে!' : 'Backup restored successfully!');
-      } catch {
-        flash(isBn ? 'ভুল JSON ফাইল।' : 'Invalid JSON backup file.');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  const handleApplyCustomPreview = () => {
-    const [hh, mm] = customTime.split(':').map(Number);
-    if (!customDate || Number.isNaN(hh) || Number.isNaN(mm)) return;
-    setPreviewDateTime(toEpochMs(customDate, hh * 60 + mm, settings.timezoneLock));
-    navigate('timer');
-  };
-
-  const handleReset = () => {
-    const confirmed = window.confirm(
-      isBn
-        ? 'সব লোকাল ডেটা (সেশন ও সেটিংস) মুছে ফেলতে চাও?'
-        : 'Clear all local data (sessions and settings)? This cannot be undone.'
-    );
-    if (!confirmed) return;
-    resetAllData();
-    flash(isBn ? 'সব লোকাল ডেটা রিসেট হয়েছে।' : 'All local data cleared.');
-  };
-
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-          {isBn ? 'সেটিংস ও সিমুলেটর' : 'Settings & Preferences'}
+          {isBn ? 'সেটিংস' : 'Settings & Preferences'}
         </h1>
         <p className="text-sm text-[var(--text-secondary)] mt-1">
           {isBn
-            ? 'ভাষা, শব্দ সতর্কতা, টাইমজোন, ব্যাকআপ ও টাইম প্রিভিউ নিয়ন্ত্রণ।'
-            : 'Configure language, audio chimes, timezone lock, backups, and time preview.'}
+            ? 'ভাষা, শব্দ সতর্কতা, টাইমজোন ও ক্লাউড সিঙ্ক নিয়ন্ত্রণ।'
+            : 'Configure language, audio chimes, timezone lock, and cloud sync.'}
         </p>
       </div>
 
@@ -270,9 +195,15 @@ export const SettingsView: React.FC = () => {
               onChange={(e) => updateSettings({ chimeStyle: e.target.value as ChimeStyle })}
               className="w-full bg-transparent font-semibold text-xs outline-none"
             >
-              <option value="bell" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">Bell</option>
-              <option value="wood" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">Woodblock</option>
-              <option value="soft" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">Soft Pulse</option>
+              <option value="bell" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                Bell
+              </option>
+              <option value="wood" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                Woodblock
+              </option>
+              <option value="soft" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                Soft Pulse
+              </option>
             </select>
           </label>
 
@@ -326,130 +257,6 @@ export const SettingsView: React.FC = () => {
               className="accent-amber-500 w-4 h-4"
             />
           </label>
-        </div>
-      </section>
-
-      {/* Exam Day Defaults */}
-      <section className="card-surface rounded-2xl p-5 space-y-3">
-        <h2 className="text-sm font-semibold">
-          {isBn ? 'পরীক্ষার দিনের ডিফল্ট সময় (৪–৫ ঘণ্টা)' : 'Exam Day Post-Exam Block Duration (4–5h)'}
-        </h2>
-        <div className="max-w-xs text-xs">
-          <label className="block space-y-1.5">
-            <span className="text-[var(--text-muted)] block">
-              {isBn ? 'পরীক্ষার পর পরের বিষয়ে একটানা সময়' : 'Default Continuous Duration'}
-            </span>
-            <select
-              value={settings.examRecoveryDurationMinutes}
-              onChange={(e) =>
-                updateSettings({ examRecoveryDurationMinutes: Number(e.target.value) })
-              }
-              className="w-full h-10 px-3 rounded-xl card-inset font-clock text-xs leading-normal"
-            >
-              <option value={240}>4.0 hours</option>
-              <option value={270}>4.5 hours</option>
-              <option value={300}>5.0 hours</option>
-            </select>
-          </label>
-        </div>
-      </section>
-
-      {/* Time Preview Simulator */}
-      <section className="card-surface rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <h2 className="text-sm font-semibold flex items-center gap-2">
-              <Eye className="w-4 h-4 text-amber-500" />
-              {isBn ? 'টাইম প্রিভিউ সিমুলেটর' : 'Time Preview Simulator'}
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              {isBn
-                ? 'যেকোনো তারিখ বা ব্লক পরীক্ষা করে দেখো (রিয়েল সেশন সেভ হবে না)।'
-                : 'Preview any block, 10m break, or exam day without polluting real session logs.'}
-            </p>
-          </div>
-          {isPreviewMode && (
-            <button
-              onClick={exitPreviewMode}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {isBn ? 'রিয়েল সময়' : 'Return to Live'}
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          {PREVIEW_PRESETS.map((p) => (
-            <button
-              key={p.labelEn}
-              onClick={() => {
-                setPreviewDateTime(toEpochMs(p.dateKey, p.minutes, settings.timezoneLock));
-                navigate('timer');
-              }}
-              className="px-3 py-2.5 rounded-xl card-inset text-left text-xs font-medium hover:border-amber-500/40 hover:text-amber-500 transition-colors"
-            >
-              {isBn ? p.labelBn : p.labelEn}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <input
-            type="date"
-            value={customDate}
-            onChange={(e) => setCustomDate(e.target.value)}
-            className="h-9 px-3 rounded-lg card-inset text-xs font-clock"
-          />
-          <input
-            type="time"
-            value={customTime}
-            onChange={(e) => setCustomTime(e.target.value)}
-            className="h-9 px-3 rounded-lg card-inset text-xs font-clock"
-          />
-          <button
-            onClick={handleApplyCustomPreview}
-            className="h-9 px-4 rounded-lg bg-[var(--accent-amber-soft)] border border-amber-500/30 text-amber-500 text-xs font-semibold"
-          >
-            {isBn ? 'প্রিভিউ চালু করো' : 'Jump to Time'}
-          </button>
-        </div>
-      </section>
-
-      {/* Data Backup */}
-      <section className="card-surface rounded-2xl p-5 space-y-3">
-        <h2 className="text-sm font-semibold">
-          {isBn ? 'ডেটা ব্যাকআপ ও রিসেট' : 'Data Backup & Reset'}
-        </h2>
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            onClick={handleExport}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl card-inset text-xs font-semibold hover:border-[var(--border-strong)]"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-500" />
-            {isBn ? 'JSON ব্যাকআপ এক্সপোর্ট' : 'Export JSON Backup'}
-          </button>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl card-inset text-xs font-semibold hover:border-[var(--border-strong)]"
-          >
-            <Upload className="w-3.5 h-3.5 text-sky-400" />
-            {isBn ? 'ব্যাকআপ ইমপোর্ট' : 'Import JSON Backup'}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json"
-            onChange={handleImport}
-            className="hidden"
-          />
-          <button
-            onClick={handleReset}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500 text-xs font-semibold hover:bg-rose-500/20 ml-auto"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {isBn ? 'সব ডেটা মুছুন' : 'Clear Local Data'}
-          </button>
         </div>
       </section>
 
@@ -563,7 +370,7 @@ export const SettingsView: React.FC = () => {
         <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
           {isBn
             ? 'কোনো সিক্রেট কী ফ্রন্টএন্ড কোডে নেই। প্রতিটি রো কেবল তোমার অ্যাকাউন্ট থেকেই অ্যাক্সেসযোগ্য (owner-only row security)।'
-            : 'No secret keys exist in frontend code. All 6 TablesDB tables enforce owner-only row security.'}
+            : 'No secret keys exist in frontend code. All synced TablesDB tables enforce owner-only row security.'}
         </p>
       </section>
     </div>
